@@ -27,6 +27,10 @@ import { Elysia } from "elysia";
 
 import type { Db } from "../../../db/client.ts";
 import { API_ERROR } from "../../../lib/api-errors.ts";
+import {
+  getDefaultMediaStore,
+  type MediaStore,
+} from "../../../lib/mediaStore.ts";
 
 import {
   authRoutes,
@@ -34,19 +38,23 @@ import {
   type ResolveUser,
 } from "./auth.ts";
 import { postRoutes } from "./posts.ts";
+import { uploadRoutes } from "./uploads.ts";
 
 /**
  * @param db            数据库连接。测试时传内存数据库
  * @param resolveUser   怎么判断当前登录用户。测试时传替身
+ * @param mediaStore    图片存储实现。测试时可传内存存储
  */
 export function createApi(
   db: Db,
-  resolveUser: ResolveUser = resolveUserFromSession
+  resolveUser: ResolveUser = resolveUserFromSession,
+  mediaStore: MediaStore = getDefaultMediaStore()
 ) {
   return (
     new Elysia({ prefix: "/api" })
-      /** 把数据库放进上下文，供所有路由使用 */
+      /** 把数据库和媒体存储放进上下文，供所有路由使用 */
       .decorate("db", db)
+      .decorate("mediaStore", mediaStore)
 
       /** 统一错误处理 */
       .onError(({ code, error, request, set }) => {
@@ -140,6 +148,7 @@ export function createApi(
        */
       .use(authRoutes(resolveUser))
       .use(postRoutes(resolveUser))
+      .use(uploadRoutes(resolveUser))
   );
 }
 

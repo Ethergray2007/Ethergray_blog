@@ -17,11 +17,15 @@
  * ============================================================
  */
 import type { Db } from "../../../db/client.ts";
+import type { MediaStore } from "../../../lib/mediaStore.ts";
 
 /** HTTP 处理函数能拿到的东西 */
 export type ApiContext = {
   /** 数据库连接，由 index.ts 注入。测试时可换成内存数据库 */
   db: Db;
+
+  /** 媒体对象存储，由 index.ts 注入。测试时可换成内存实现 */
+  mediaStore: MediaStore;
 
   /** 原始请求。读 Cookie 头、读请求体都从这里来 */
   request: Request;

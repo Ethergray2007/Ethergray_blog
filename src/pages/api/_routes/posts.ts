@@ -14,14 +14,20 @@ import { Elysia } from "elysia";
 
 import {
   createPost,
-  deletePost,
   getPostById,
   isSlugTaken,
-  listAllPosts,
+  listAdminPosts,
+  listPostRevisions,
+  permanentlyDeletePost,
+  restorePost,
+  restorePostRevision,
+  softDeletePost,
   updatePost,
+  type AdminPostScope,
 } from "../../../db/repositories/posts.ts";
 import { POST_STATUS, type PostRow } from "../../../db/schema.ts";
 import { API_ERROR } from "../../../lib/api-errors.ts";
+import { renderPostMarkdown } from "../../../lib/postMarkdown.ts";
 import { slugifyStr } from "../../../utils/slugify.ts";
 
 import {
@@ -32,50 +38,37 @@ import {
 import { asContext } from "./context.ts";
 import {
   createPostSchema,
+  parseOptionalDate,
+  previewPostSchema,
   readJsonBody,
+  restorePostSchema,
   updatePostSchema,
   validate,
-  type CreatePostBody,
-  type UpdatePostBody,
 } from "./validation.ts";
 
-/**
- * slug 的长度上限，要和数据库那列对齐（src/db/schema.ts 里的 varchar(200)）。
- *
- * ⚠️ 校验层只能管住**输入**长度，管不住**转换后**的长度 ——
- *   slugify 里有几处替换是变长的，倍率不小。实测（node 里跑出来的）：
- *
- *     "%"  → "percent"    1 → 7
- *     "$"  → "dollar"     1 → 6
- *     "&"  → "and"        1 → 3
- *     "|"  → "or"         1 → 2
- *
- *   所以 "&".repeat(200) 这串**合法输入**（恰好 200 字符，能通过校验）
- *   会变成 600 字符的 slug，插入时数据库报
- *   "value too long for type character varying(200)"，
- *   接口回 500 而不是 422。
- *
- *   所以在出口这里截断。
- */
+/** slug 的长度上限，要和数据库那列对齐（src/db/schema.ts 里的 varchar(200)）。 */
 const POST_SLUG_MAX_LENGTH = 200;
+
+/** PostgreSQL int4（serial 主键）最大值，超出会在数据库层报整数溢出 500 */
+const PG_INT4_MAX = 2_147_483_647;
 
 /**
  * 把标题转成可用的 slug。
  *
  * 中文标题会被 slugifyStr 保留成中文（所以网址里能直接看到中文）。
- * 转出来是空串时兜底成 "post"，避免生成 /posts// 这种坏网址。
+ * 转出来是空串、"." 或 ".." 时兜底成 "post"，避免生成坏网址。
  */
 function toSlug(input: string): string {
   const slug = slugifyStr(input.trim());
 
-  if (slug.length === 0) {
+  if (slug.length === 0 || slug === "." || slug === "..") {
     return "post";
   }
 
   /*
    * 按**码点**截断而不是 .slice()：
    *   .slice() 数的是 UTF-16 码元，正好切在 emoji 中间会留下半个代理对，
-   *   Array.from() 按码点切就不会。对一个允许中文的 slug 来说这不是理论问题。
+   *   Array.from() 按码点切就不会。
    */
   return Array.from(slug).slice(0, POST_SLUG_MAX_LENGTH).join("");
 }
@@ -117,42 +110,21 @@ function isSlugUniqueViolation(error: unknown): boolean {
 }
 
 /**
- * 解析并校验路径里的 id。
+ * 解析并校验路径里的整数 id（必须落在 PostgreSQL int4 正整数范围内）。
  *
  * @returns 合法返回数字；不合法返回 null（由调用方回 400）
  */
-function parseId(raw: string | undefined): number | null {
-  /**
-   * ⚠️ 不能直接 Number() —— 它太宽容了：
-   *      Number("0x10") === 16     Number("1e2") === 100
-   *      Number("1.0")  === 1      Number(" 3 ") === 3
-   *    这些全都通过 Number.isInteger，于是 /api/posts/0x10 不是回 400，
-   *    而是**命中第 16 篇真实文章** —— 改错、删错都从这里来。
-   *
-   * 所以先卡一道"只能是十进制数字"的格式，再转数字。
-   */
+export function parseId(raw: string | undefined): number | null {
   if (!/^\d+$/.test(raw ?? "")) {
     return null;
   }
 
   const id = Number(raw);
 
-  return id > 0 ? id : null;
+  return Number.isSafeInteger(id) && id > 0 && id <= PG_INT4_MAX ? id : null;
 }
 
 export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
-  /**
-   * 取当前登录用户，未登录返回 null。
-   *
-   * 【为什么每个处理函数自己调一次，而不是用 onBeforeHandle 统一拦截】
-   * 我原本用 onBeforeHandle 做全局守卫，遇到两个问题：
-   *   1. 数据校验发生在守卫之前，未登录时会先收到 422（"字段不对"）
-   *      而不是 401（"请先登录"）—— 语义不对，还泄露了字段要求
-   *   2. ctx.cookie 在部分路径下是 undefined，行为不可预测
-   *
-   * 现在每个处理函数第一行就取一次用户，没有框架的隐式规则。
-   * 代价是每个函数多一行，换来的是"扫一眼就知道有没有鉴权"。
-   */
   async function requireUser(rawCtx: unknown) {
     return resolveUser(asContext(rawCtx));
   }
@@ -160,7 +132,10 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
   return (
     new Elysia({ name: "posts" })
       /** -------------------------------------------------------
-       * 列出全部文章（含草稿）  GET /api/posts
+       * 列出文章元数据  GET /api/posts?scope=active|trash
+       *
+       * 默认 scope=active（所有活跃草稿和已发布）；scope=trash 查回收站。
+       * 只返回元数据列，不再把所有文章的正文一次性塞给列表页。
        * ----------------------------------------------------- */
       .get("/posts", async rawCtx => {
         const user = await requireUser(rawCtx);
@@ -169,16 +144,26 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           return unauthorized();
         }
 
-        const { db } = asContext(rawCtx);
-        const rows = await listAllPosts(db);
+        const { db, request, set } = asContext(rawCtx);
+        const rawScope =
+          new URL(request.url).searchParams.get("scope") ?? "active";
+
+        if (rawScope !== "active" && rawScope !== "trash") {
+          set.status = 400;
+          return {
+            error: "列表范围参数只能是 active 或 trash。",
+            code: API_ERROR.badRequest,
+          };
+        }
+
+        const scope: AdminPostScope = rawScope;
+        const rows = await listAdminPosts(db, scope);
 
         return { posts: rows };
       })
 
       /** -------------------------------------------------------
        * 看单篇  GET /api/posts/:id
-       *
-       * 后台按 id 编辑（这样改 slug 时链接不会失效）。
        * ----------------------------------------------------- */
       .get("/posts/:id", async rawCtx => {
         const user = await requireUser(rawCtx);
@@ -187,7 +172,7 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           return unauthorized();
         }
 
-        const { db, set, params } = asContext(rawCtx);
+        const { db, request, set, params } = asContext(rawCtx);
         const id = parseId(params.id);
 
         if (id === null) {
@@ -198,7 +183,9 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           };
         }
 
-        const post = await getPostById(db, id);
+        const includeTrash =
+          new URL(request.url).searchParams.get("includeTrash") === "true";
+        const post = await getPostById(db, id, { includeTrash });
 
         if (!post) {
           set.status = 404;
@@ -218,38 +205,36 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           return unauthorized();
         }
 
-        const { db, request, set } = asContext(rawCtx);
-
-        /**
-         * 鉴权过了才读和校验数据 —— 未登录的人不该知道这个接口要哪些字段。
-         *
-         * 第二个参数传 ctx.body：Elysia 在 Astro 运行时里可能已经解析过
-         * 请求体了（那时 request.bodyUsed 已经是 true），必须用它的结果，
-         * 否则会报 "Body has already been read"。
-         */
-        const parsed = await readJsonBody(request, asContext(rawCtx).body);
+        const ctx = asContext(rawCtx);
+        const { db, request, set } = ctx;
+        const parsed = await readJsonBody(request, ctx.body);
 
         if (!parsed.ok) {
           set.status = 400;
           return { error: parsed.error, code: API_ERROR.badRequest };
         }
 
-        const invalid = validate(createPostSchema, parsed.data);
+        const validated = validate(createPostSchema, parsed.data);
 
-        if (invalid) {
+        if (!validated.ok) {
           set.status = 422;
-          return { error: invalid, code: API_ERROR.badRequest };
+          return { error: validated.error, code: API_ERROR.badRequest };
         }
 
-        const body = parsed.data as CreatePostBody;
+        const body = validated.data;
+        const publishedAtResult = parseOptionalDate(body.publishedAt);
 
-        const slug = body.slug?.trim() ? toSlug(body.slug) : toSlug(body.title);
+        if (!publishedAtResult.ok) {
+          set.status = 422;
+          return {
+            error: publishedAtResult.error,
+            code: API_ERROR.badRequest,
+          };
+        }
 
-        /**
-         * slug 必须唯一，否则两篇文章会抢同一个网址。
-         * 数据库层有唯一索引兜底，但这里先查一次，
-         * 能返回一句人话而不是把数据库报错抛给用户。
-         */
+        const cleanTitle = body.title.trim();
+        const slug = body.slug?.trim() ? toSlug(body.slug) : toSlug(cleanTitle);
+
         if (await isSlugTaken(db, slug)) {
           set.status = 409;
           return {
@@ -263,12 +248,15 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
         try {
           post = await createPost(db, {
             slug,
-            title: body.title,
+            title: cleanTitle,
             description: body.description ?? "",
             body: body.body ?? "",
             tags: body.tags ?? [],
             status: isPostStatus(body.status) ? body.status : POST_STATUS.draft,
             featured: body.featured ?? false,
+            ...(publishedAtResult.value !== undefined && {
+              publishedAt: publishedAtResult.value,
+            }),
           });
         } catch (error) {
           if (!isSlugUniqueViolation(error)) {
@@ -282,17 +270,47 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           };
         }
 
-        // 页面实时读数据库，文章写入不再触发整站生产部署。
         set.status = 201;
 
         return { post };
       })
 
       /** -------------------------------------------------------
-       * 修改  PATCH /api/posts/:id
+       * 实时渲染 Markdown 预览  POST /api/posts/preview
        *
-       * 用 PATCH 而不是 PUT：PATCH 表示"只改我给的字段"，
-       * PUT 表示"用我给的整体替换"。后台是局部保存，所以用 PATCH。
+       * 复用前台完全相同的 renderPostMarkdown（含 Shiki、KaTeX、Callout），
+       * 零前端 Markdown 解析依赖，预览效果与线上正文 100% 一致。
+       * ----------------------------------------------------- */
+      .post("/posts/preview", async rawCtx => {
+        const user = await requireUser(rawCtx);
+
+        if (!user) {
+          return unauthorized();
+        }
+
+        const ctx = asContext(rawCtx);
+        const { request, set } = ctx;
+        const parsed = await readJsonBody(request, ctx.body);
+
+        if (!parsed.ok) {
+          set.status = 400;
+          return { error: parsed.error, code: API_ERROR.badRequest };
+        }
+
+        const validated = validate(previewPostSchema, parsed.data);
+
+        if (!validated.ok) {
+          set.status = 422;
+          return { error: validated.error, code: API_ERROR.badRequest };
+        }
+
+        const rendered = await renderPostMarkdown(validated.data.body);
+
+        return { html: rendered.html, headings: rendered.headings };
+      })
+
+      /** -------------------------------------------------------
+       * 修改  PATCH /api/posts/:id
        * ----------------------------------------------------- */
       .patch("/posts/:id", async rawCtx => {
         const user = await requireUser(rawCtx);
@@ -313,7 +331,6 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           };
         }
 
-        // 鉴权过了才读和校验数据。ctx.body 的说明见 POST /posts 那段注释
         const parsed = await readJsonBody(request, ctx.body);
 
         if (!parsed.ok) {
@@ -321,28 +338,28 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           return { error: parsed.error, code: API_ERROR.badRequest };
         }
 
-        const invalid = validate(updatePostSchema, parsed.data);
+        const validated = validate(updatePostSchema, parsed.data);
 
-        if (invalid) {
+        if (!validated.ok) {
           set.status = 422;
-          return { error: invalid, code: API_ERROR.badRequest };
+          return { error: validated.error, code: API_ERROR.badRequest };
         }
 
-        const body = parsed.data as UpdatePostBody;
+        const body = { ...validated.data };
+        const publishedAtResult = parseOptionalDate(body.publishedAt);
 
-        /**
-         * 后台的「网址标识」是**每次保存都跟着表单一起发**的（留空时发空串），
-         * 而它的提示文案承诺的是"留空就根据标题自动生成"。
-         *
-         * ⚠️ 踩过的坑：原来这里直接 toSlug(body.slug)，而 toSlug("") 的兜底值
-         *   是 "post" —— 于是"清空 slug 再保存"不是按标题重新生成，
-         *   而是把网址**静默改成 /posts/post**，旧链接全部 404。
-         *
-         * 现在和 POST 的处理对齐：
-         *   填了   → 用它
-         *   留空   → 用（新的）标题生成
-         *   都没有 → 删掉这个字段，也就是"不改"，而不是塞个兜底值进去
-         */
+        if (!publishedAtResult.ok) {
+          set.status = 422;
+          return {
+            error: publishedAtResult.error,
+            code: API_ERROR.badRequest,
+          };
+        }
+
+        if (body.title !== undefined) {
+          body.title = body.title.trim();
+        }
+
         if (body.slug !== undefined) {
           const requested = body.slug.trim();
 
@@ -355,35 +372,43 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           }
         }
 
-        // 这次要改 slug 的话，得确认没和别的文章撞车
-        if (body.slug !== undefined) {
-          if (await isSlugTaken(db, body.slug, id)) {
+        const changes = {
+          ...(body.title !== undefined && { title: body.title }),
+          ...(body.description !== undefined && {
+            description: body.description,
+          }),
+          ...(body.body !== undefined && { body: body.body }),
+          ...(body.tags !== undefined && { tags: body.tags }),
+          ...(body.slug !== undefined && { slug: body.slug }),
+          ...(body.featured !== undefined && { featured: body.featured }),
+          ...(isPostStatus(body.status) && { status: body.status }),
+          ...(publishedAtResult.value !== undefined && {
+            publishedAt: publishedAtResult.value,
+          }),
+        };
+
+        if (Object.keys(changes).length === 0) {
+          set.status = 400;
+          return {
+            error: "至少需要提供一个要修改的字段。",
+            code: API_ERROR.badRequest,
+          };
+        }
+
+        if (changes.slug !== undefined) {
+          if (await isSlugTaken(db, changes.slug, id)) {
             set.status = 409;
             return {
-              error: `网址标识「${body.slug}」已被占用。`,
+              error: `网址标识「${changes.slug}」已被占用。`,
               code: API_ERROR.slugTaken,
             };
           }
         }
 
-        /**
-         * 只把"确实传了的字段"交给仓库层。
-         * 直接传 undefined 会把字段更新成 NULL，那是覆盖而不是局部修改。
-         */
         let post: PostRow | null;
 
         try {
-          post = await updatePost(db, id, {
-            ...(body.title !== undefined && { title: body.title }),
-            ...(body.description !== undefined && {
-              description: body.description,
-            }),
-            ...(body.body !== undefined && { body: body.body }),
-            ...(body.tags !== undefined && { tags: body.tags }),
-            ...(body.slug !== undefined && { slug: body.slug }),
-            ...(body.featured !== undefined && { featured: body.featured }),
-            ...(isPostStatus(body.status) && { status: body.status }),
-          });
+          post = await updatePost(db, id, changes);
         } catch (error) {
           if (!isSlugUniqueViolation(error)) {
             throw error;
@@ -391,7 +416,7 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
 
           set.status = 409;
           return {
-            error: `网址标识「${body.slug ?? ""}」已被占用。`,
+            error: `网址标识「${changes.slug ?? ""}」已被占用。`,
             code: API_ERROR.slugTaken,
           };
         }
@@ -405,9 +430,115 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
       })
 
       /** -------------------------------------------------------
-       * 删除  DELETE /api/posts/:id
+       * 删除  DELETE /api/posts/:id[?permanent=true]
+       *
+       * 默认软删除（移入回收站）；带 permanent=true 彻底删除。
        * ----------------------------------------------------- */
       .delete("/posts/:id", async rawCtx => {
+        const user = await requireUser(rawCtx);
+
+        if (!user) {
+          return unauthorized();
+        }
+
+        const { db, request, set, params } = asContext(rawCtx);
+        const id = parseId(params.id);
+
+        if (id === null) {
+          set.status = 400;
+          return {
+            error: "文章 id 必须是正整数。",
+            code: API_ERROR.badRequest,
+          };
+        }
+
+        const permanent =
+          new URL(request.url).searchParams.get("permanent") === "true";
+        const deleted = permanent
+          ? await permanentlyDeletePost(db, id)
+          : await softDeletePost(db, id);
+
+        if (!deleted) {
+          set.status = 404;
+          return { error: "找不到该文章。", code: API_ERROR.notFound };
+        }
+
+        return { ok: true, permanent };
+      })
+
+      /** -------------------------------------------------------
+       * 从回收站恢复  POST /api/posts/:id/restore
+       * ----------------------------------------------------- */
+      .post("/posts/:id/restore", async rawCtx => {
+        const user = await requireUser(rawCtx);
+
+        if (!user) {
+          return unauthorized();
+        }
+
+        const ctx = asContext(rawCtx);
+        const { db, request, set, params } = ctx;
+        const id = parseId(params.id);
+
+        if (id === null) {
+          set.status = 400;
+          return {
+            error: "文章 id 必须是正整数。",
+            code: API_ERROR.badRequest,
+          };
+        }
+
+        const parsed = await readJsonBody(request, ctx.body, {
+          allowEmpty: true,
+        });
+
+        if (!parsed.ok) {
+          set.status = 400;
+          return { error: parsed.error, code: API_ERROR.badRequest };
+        }
+
+        const validated = validate(restorePostSchema, parsed.data);
+
+        if (!validated.ok) {
+          set.status = 422;
+          return { error: validated.error, code: API_ERROR.badRequest };
+        }
+
+        const requestedSlug = validated.data.slug?.trim()
+          ? toSlug(validated.data.slug)
+          : undefined;
+
+        let post: PostRow | null;
+
+        try {
+          post = await restorePost(db, id, requestedSlug);
+        } catch (error) {
+          if (!isSlugUniqueViolation(error)) {
+            throw error;
+          }
+
+          set.status = 409;
+          return {
+            error: "恢复失败：该网址标识已被另一篇活跃文章占用。",
+            code: API_ERROR.slugTaken,
+          };
+        }
+
+        if (!post) {
+          set.status = 404;
+          return {
+            error: "回收站中找不到该文章。",
+            code: API_ERROR.notFound,
+          };
+        }
+
+        return { post };
+      })
+
+      /** -------------------------------------------------------
+       * 查看修订历史  GET /api/posts/:id/revisions
+       * ----------------------------------------------------- */
+      .get("/posts/:id/revisions", async rawCtx => {
         const user = await requireUser(rawCtx);
 
         if (!user) {
@@ -425,14 +556,51 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           };
         }
 
-        const deleted = await deletePost(db, id);
+        const existing = await getPostById(db, id, { includeTrash: true });
 
-        if (!deleted) {
+        if (!existing) {
           set.status = 404;
           return { error: "找不到该文章。", code: API_ERROR.notFound };
         }
 
-        return { ok: true };
+        const revisions = await listPostRevisions(db, id);
+
+        return { revisions };
+      })
+
+      /** -------------------------------------------------------
+       * 回滚到指定修订版本  POST /api/posts/:id/revisions/:revId/restore
+       * ----------------------------------------------------- */
+      .post("/posts/:id/revisions/:revId/restore", async rawCtx => {
+        const user = await requireUser(rawCtx);
+
+        if (!user) {
+          return unauthorized();
+        }
+
+        const { db, set, params } = asContext(rawCtx);
+        const id = parseId(params.id);
+        const revId = parseId(params.revId);
+
+        if (id === null || revId === null) {
+          set.status = 400;
+          return {
+            error: "文章和版本 id 必须是正整数。",
+            code: API_ERROR.badRequest,
+          };
+        }
+
+        const post = await restorePostRevision(db, id, revId);
+
+        if (!post) {
+          set.status = 404;
+          return {
+            error: "找不到该文章或指定历史版本。",
+            code: API_ERROR.notFound,
+          };
+        }
+
+        return { post };
       })
   );
 }

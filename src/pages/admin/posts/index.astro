@@ -2,17 +2,18 @@
 /**
  * 后台文章列表  /admin/posts
  * ============================================================
- * 自包含：只依赖 adminApi.ts 和 i18n。
+ * 自包含：只依赖 AdminNav、adminApi.ts 和 i18n。
+ * 支持：全部 / 已发布 / 草稿 / 回收站筛选、本地关键词过滤、
+ *       已发布文章直达线上、软删除进回收站、从回收站恢复与彻底删除。
  *
  * 想删掉这个页面？连同 src/pages/admin/ 整个目录一起删。
- *
- * 【为什么 prerender = false】
- * 动态后台页面，需要每次请求由服务端渲染。博客正文页仍是静态的。
  * ============================================================
  */
 import Layout from "@/layouts/Layout.astro";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
+
+import AdminNav from "../_components/AdminNav.astro";
 
 export const prerender = false;
 
@@ -21,32 +22,97 @@ const t = useTranslations(locale);
 ---
 
 <Layout title={`${t.admin.postsTitle} | ${config.site.title}`}>
-  <main class="mx-auto max-w-4xl px-6 py-12">
-    <div class="mb-8 flex flex-wrap items-center justify-between gap-4">
+  <main class="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+    <AdminNav active="posts" />
+
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
       <h1 class="text-2xl font-bold">{t.admin.postsTitle}</h1>
 
-      <div class="flex gap-2">
-        <a href="/admin/posts/new" class="btn btn-primary btn-sm">
-          {t.admin.newPost}
-        </a>
-        <button id="logout" type="button" class="btn btn-ghost btn-sm">
-          {t.admin.logout}
-        </button>
-      </div>
+      <a href="/admin/posts/new" class="btn btn-primary btn-sm">
+        {t.admin.newPost}
+      </a>
     </div>
 
+    {/* 筛选栏：状态切换 + 关键词过滤 */}
+    <div
+      class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div
+        id="filter-tabs"
+        role="tablist"
+        class="join flex flex-wrap"
+        aria-label={t.admin.postsTitle}
+      >
+        <button
+          type="button"
+          role="tab"
+          data-filter="all"
+          aria-selected="true"
+          class="btn btn-sm join-item btn-primary"
+        >
+          {t.admin.filterAll}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-filter="published"
+          aria-selected="false"
+          class="btn btn-sm join-item btn-outline"
+        >
+          {t.admin.filterPublished}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-filter="draft"
+          aria-selected="false"
+          class="btn btn-sm join-item btn-outline"
+        >
+          {t.admin.filterDraft}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-filter="trash"
+          aria-selected="false"
+          class="btn btn-sm join-item btn-outline"
+        >
+          {t.admin.filterTrash}
+        </button>
+      </div>
+
+      <input
+        id="filter-query"
+        type="search"
+        placeholder={t.admin.filterSearchPlaceholder}
+        aria-label={t.admin.filterSearchPlaceholder}
+        class="input input-bordered input-sm w-full text-base sm:w-64 sm:text-sm"
+      />
+    </div>
+
+    <p
+      id="notice"
+      role="status"
+      aria-live="polite"
+      class="text-base-content-muted mb-4 hidden text-sm"
+    >
+    </p>
+
     {/* 加载中 / 出错 / 空列表，三种提示共用这一块 */}
-    <p id="status" class="text-center text-sm opacity-70">
+    <p id="status" class="text-center text-sm opacity-70" role="status">
       {t.admin.loading}
     </p>
 
-    <div id="table-wrap" class="hidden overflow-x-auto">
+    <div
+      id="table-wrap"
+      class="border-base-300 bg-base-100 rounded-box hidden overflow-x-auto border"
+    >
       <table class="table-zebra table">
         <thead>
           <tr>
             <th>{t.admin.colTitle}</th>
             <th>{t.admin.colStatus}</th>
-            <th>{t.admin.colUpdated}</th>
+            <th id="col-time-header">{t.admin.colUpdated}</th>
             <th class="text-right">{t.admin.colActions}</th>
           </tr>
         </thead>
@@ -56,24 +122,29 @@ const t = useTranslations(locale);
   </main>
 </Layout>
 
-{
-  /*
-  文案从服务端传到客户端脚本。
-  i18n 是 Astro 服务端的东西，客户端拿不到，所以用这种方式传递 ——
-  这样界面文案依然只定义在 src/i18n 里，没有在脚本里硬编码。
-*/
-}
 <script
   type="application/json"
   id="admin-texts"
   set:html={JSON.stringify({
     loading: t.admin.loading,
     empty: t.admin.empty,
+    trashEmpty: t.admin.trashEmpty,
+    filterNoMatch: t.admin.filterNoMatch,
     edit: t.admin.edit,
+    viewPost: t.admin.viewPost,
     remove: t.admin.delete,
     confirmDelete: t.admin.confirmDelete,
+    restore: t.admin.restore,
+    deleteForever: t.admin.deleteForever,
+    confirmDeleteForever: t.admin.confirmDeleteForever,
+    restoredNotice: t.admin.restoredNotice,
+    deletedToTrashNotice: t.admin.deletedToTrashNotice,
+    deletedForeverNotice: t.admin.deletedForeverNotice,
+    apiSlugTaken: t.admin.apiSlugTaken,
     statusDraft: t.admin.statusDraft,
     statusPublished: t.admin.statusPublished,
+    colUpdated: t.admin.colUpdated,
+    colDeleted: t.admin.colDeleted,
   })}
 />
 
@@ -81,9 +152,12 @@ const t = useTranslations(locale);
   import {
     postsApi,
     signOut,
+    ApiRequestError,
     NotLoggedInError,
-    type AdminPost,
+    type AdminPostSummary,
   } from "@/utils/adminApi";
+
+  type FilterMode = "all" | "published" | "draft" | "trash";
 
   const texts = JSON.parse(
     document.querySelector<HTMLScriptElement>("#admin-texts")?.textContent ??
@@ -91,22 +165,40 @@ const t = useTranslations(locale);
   ) as Record<string, string>;
 
   const statusEl = document.querySelector<HTMLParagraphElement>("#status");
+  const noticeEl = document.querySelector<HTMLParagraphElement>("#notice");
   const tableWrap = document.querySelector<HTMLDivElement>("#table-wrap");
   const rowsEl = document.querySelector<HTMLTableSectionElement>("#rows");
+  const timeHeaderEl =
+    document.querySelector<HTMLTableCellElement>("#col-time-header");
+  const filterTabs = Array.from(
+    document.querySelectorAll<HTMLButtonElement>("#filter-tabs [data-filter]")
+  );
+  const filterQueryInput =
+    document.querySelector<HTMLInputElement>("#filter-query");
   const logoutButton = document.querySelector<HTMLButtonElement>("#logout");
 
-  function setStatus(text: string, isError = false): void {
-    if (!statusEl) {
-      return;
-    }
+  let activeFilter: FilterMode = "all";
+  let loadedScope: "active" | "trash" | null = null;
+  let currentPosts: AdminPostSummary[] = [];
 
+  function setStatus(text: string, isError = false): void {
+    if (!statusEl) return;
     statusEl.textContent = text;
     statusEl.classList.toggle("text-error", isError);
     statusEl.classList.remove("hidden");
   }
 
+  function showNotice(text: string, isError = false): void {
+    if (!noticeEl) return;
+    noticeEl.textContent = text;
+    noticeEl.classList.toggle("text-error", isError);
+    noticeEl.classList.toggle("text-success", !isError);
+    noticeEl.classList.toggle("hidden", text.length === 0);
+  }
+
   /** 把 ISO 时间格式化成好读的本地时间 */
-  function formatDate(iso: string): string {
+  function formatDate(iso: string | null): string {
+    if (!iso) return "—";
     const date = new Date(iso);
 
     return Number.isNaN(date.getTime())
@@ -120,29 +212,85 @@ const t = useTranslations(locale);
         });
   }
 
-  /**
-   * 渲染一行。
-   *
-   * 用 document.createElement 而不是拼 HTML 字符串 ——
-   * 标题里可能有 < > & 这类字符，拼字符串会造成 HTML 注入。
-   * textContent 会自动转义，从根上避免这个问题。
-   */
-  function createRow(post: AdminPost): HTMLTableRowElement {
-    const row = document.createElement("tr");
+  function filteredPosts(): AdminPostSummary[] {
+    const keyword = (filterQueryInput?.value ?? "").trim().toLowerCase();
 
-    // 标题
+    return currentPosts.filter(post => {
+      if (activeFilter === "published" && post.status !== "published") {
+        return false;
+      }
+      if (activeFilter === "draft" && post.status !== "draft") {
+        return false;
+      }
+      if (!keyword) return true;
+      return (
+        post.title.toLowerCase().includes(keyword) ||
+        post.slug.toLowerCase().includes(keyword) ||
+        post.tags.some(tag => tag.toLowerCase().includes(keyword))
+      );
+    });
+  }
+
+  function renderTable(): void {
+    if (timeHeaderEl) {
+      timeHeaderEl.textContent =
+        activeFilter === "trash"
+          ? (texts.colDeleted ?? "删除时间")
+          : (texts.colUpdated ?? "更新时间");
+    }
+
+    const visible = filteredPosts();
+
+    if (visible.length === 0) {
+      tableWrap?.classList.add("hidden");
+      if (currentPosts.length === 0) {
+        setStatus(
+          activeFilter === "trash"
+            ? (texts.trashEmpty ?? "回收站是空的。")
+            : (texts.empty ?? "还没有文章。")
+        );
+      } else {
+        setStatus(texts.filterNoMatch ?? "没有符合筛选条件的文章。");
+      }
+      return;
+    }
+
+    rowsEl?.replaceChildren(...visible.map(createRow));
+    statusEl?.classList.add("hidden");
+    tableWrap?.classList.remove("hidden");
+  }
+
+  /**
+   * 渲染一行。全程用 createElement + textContent，杜绝标题里的特殊字符造成 XSS。
+   */
+  function createRow(post: AdminPostSummary): HTMLTableRowElement {
+    const row = document.createElement("tr");
+    const isTrash = activeFilter === "trash";
+    const isPublished = post.status === "published";
+
+    // 标题 + slug 提示
     const titleCell = document.createElement("td");
-    const titleLink = document.createElement("a");
-    titleLink.href = `/admin/posts/${post.id}`;
-    titleLink.className = "link link-hover font-medium";
-    titleLink.textContent = post.title;
-    titleCell.append(titleLink);
+    if (isTrash) {
+      const titleSpan = document.createElement("span");
+      titleSpan.className = "font-medium";
+      titleSpan.textContent = post.title;
+      titleCell.append(titleSpan);
+    } else {
+      const titleLink = document.createElement("a");
+      titleLink.href = `/admin/posts/${post.id}`;
+      titleLink.className = "link link-hover font-medium";
+      titleLink.textContent = post.title;
+      titleCell.append(titleLink);
+    }
+    const slugMeta = document.createElement("div");
+    slugMeta.className = "text-base-content-faint mt-0.5 font-mono text-xs";
+    slugMeta.textContent = `/${post.slug}`;
+    titleCell.append(slugMeta);
     row.append(titleCell);
 
     // 状态
     const statusCell = document.createElement("td");
     const badge = document.createElement("span");
-    const isPublished = post.status === "published";
     badge.className = `badge badge-sm ${isPublished ? "badge-success" : "badge-ghost"}`;
     badge.textContent = isPublished
       ? (texts.statusPublished ?? "已发布")
@@ -150,55 +298,83 @@ const t = useTranslations(locale);
     statusCell.append(badge);
     row.append(statusCell);
 
-    // 更新时间
-    const updatedCell = document.createElement("td");
-    updatedCell.className = "whitespace-nowrap text-sm opacity-70";
-    updatedCell.textContent = formatDate(post.updatedAt);
-    row.append(updatedCell);
+    // 更新时间 / 删除时间
+    const timeCell = document.createElement("td");
+    timeCell.className = "whitespace-nowrap text-sm opacity-70";
+    timeCell.textContent = formatDate(
+      isTrash ? post.deletedAt : post.updatedAt
+    );
+    row.append(timeCell);
 
     // 操作
     const actionsCell = document.createElement("td");
     actionsCell.className = "text-right whitespace-nowrap";
 
-    const editLink = document.createElement("a");
-    editLink.href = `/admin/posts/${post.id}`;
-    editLink.className = "btn btn-ghost btn-xs";
-    editLink.textContent = texts.edit ?? "编辑";
+    if (isTrash) {
+      const restoreBtn = document.createElement("button");
+      restoreBtn.type = "button";
+      restoreBtn.className = "btn btn-ghost btn-xs text-primary";
+      restoreBtn.textContent = texts.restore ?? "恢复";
+      restoreBtn.addEventListener("click", () => {
+        void handleRestore(post, restoreBtn);
+      });
 
-    const deleteButton = document.createElement("button");
-    deleteButton.type = "button";
-    deleteButton.className = "btn btn-ghost btn-xs text-error";
-    deleteButton.textContent = texts.remove ?? "删除";
-    deleteButton.addEventListener("click", () => {
-      void handleDelete(post, row, deleteButton);
-    });
+      const permBtn = document.createElement("button");
+      permBtn.type = "button";
+      permBtn.className = "btn btn-ghost btn-xs text-error";
+      permBtn.textContent = texts.deleteForever ?? "彻底删除";
+      permBtn.addEventListener("click", () => {
+        void handlePermanentDelete(post, permBtn);
+      });
 
-    actionsCell.append(editLink, deleteButton);
+      actionsCell.append(restoreBtn, permBtn);
+    } else {
+      if (isPublished) {
+        const viewLink = document.createElement("a");
+        viewLink.href = `/posts/${encodeURIComponent(post.slug)}/`;
+        viewLink.target = "_blank";
+        viewLink.rel = "noopener noreferrer";
+        viewLink.className = "btn btn-ghost btn-xs";
+        viewLink.textContent = texts.viewPost ?? "查看";
+        actionsCell.append(viewLink);
+      }
+
+      const editLink = document.createElement("a");
+      editLink.href = `/admin/posts/${post.id}`;
+      editLink.className = "btn btn-ghost btn-xs";
+      editLink.textContent = texts.edit ?? "编辑";
+
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "btn btn-ghost btn-xs text-error";
+      deleteButton.textContent = texts.remove ?? "移入回收站";
+      deleteButton.addEventListener("click", () => {
+        void handleDelete(post, deleteButton);
+      });
+
+      actionsCell.append(editLink, deleteButton);
+    }
+
     row.append(actionsCell);
-
     return row;
   }
 
   async function handleDelete(
-    post: AdminPost,
-    row: HTMLTableRowElement,
+    post: AdminPostSummary,
     button: HTMLButtonElement
   ): Promise<void> {
-    if (!confirm(texts.confirmDelete ?? "确定删除？")) {
+    if (!confirm(texts.confirmDelete ?? "确定移入回收站？")) {
       return;
     }
 
     button.disabled = true;
+    showNotice("");
 
     try {
       await postsApi.remove(post.id);
-      // 直接从表格里移除，不用重新拉整个列表
-      row.remove();
-
-      if (rowsEl && rowsEl.children.length === 0) {
-        setStatus(texts.empty ?? "还没有文章。");
-        tableWrap?.classList.add("hidden");
-      }
+      currentPosts = currentPosts.filter(item => item.id !== post.id);
+      renderTable();
+      showNotice(texts.deletedToTrashNotice ?? "已移入回收站。");
     } catch (error) {
       if (error instanceof NotLoggedInError) {
         location.replace("/admin");
@@ -206,27 +382,81 @@ const t = useTranslations(locale);
       }
 
       button.disabled = false;
-      setStatus(error instanceof Error ? error.message : "删除失败。", true);
+      showNotice(error instanceof Error ? error.message : "删除失败。", true);
     }
   }
 
-  async function load(): Promise<void> {
-    try {
-      const posts = await postsApi.list();
+  async function handleRestore(
+    post: AdminPostSummary,
+    button: HTMLButtonElement
+  ): Promise<void> {
+    button.disabled = true;
+    showNotice("");
 
-      if (posts.length === 0) {
-        setStatus(texts.empty ?? "还没有文章。");
+    try {
+      await postsApi.restore(post.id);
+      currentPosts = currentPosts.filter(item => item.id !== post.id);
+      renderTable();
+      showNotice(texts.restoredNotice ?? "已恢复文章。");
+    } catch (error) {
+      if (error instanceof NotLoggedInError) {
+        location.replace("/admin");
         return;
       }
 
-      rowsEl?.replaceChildren(...posts.map(createRow));
-      statusEl?.classList.add("hidden");
-      tableWrap?.classList.remove("hidden");
+      button.disabled = false;
+      const msg =
+        error instanceof ApiRequestError && error.code === "SLUG_TAKEN"
+          ? (texts.apiSlugTaken ?? error.message)
+          : error instanceof Error
+            ? error.message
+            : "恢复失败。";
+      showNotice(msg, true);
+    }
+  }
+
+  async function handlePermanentDelete(
+    post: AdminPostSummary,
+    button: HTMLButtonElement
+  ): Promise<void> {
+    if (!confirm(texts.confirmDeleteForever ?? "确定彻底删除？")) {
+      return;
+    }
+
+    button.disabled = true;
+    showNotice("");
+
+    try {
+      await postsApi.removePermanent(post.id);
+      currentPosts = currentPosts.filter(item => item.id !== post.id);
+      renderTable();
+      showNotice(texts.deletedForeverNotice ?? "已彻底删除。");
     } catch (error) {
-      /**
-       * 未登录就跳回登录页。
-       * 这是后台页面的通用模式：任何一次 401 都意味着登录过期了。
-       */
+      if (error instanceof NotLoggedInError) {
+        location.replace("/admin");
+        return;
+      }
+
+      button.disabled = false;
+      showNotice(
+        error instanceof Error ? error.message : "彻底删除失败。",
+        true
+      );
+    }
+  }
+
+  async function load(scope: "active" | "trash"): Promise<void> {
+    loadedScope = scope;
+    tableWrap?.classList.add("hidden");
+    setStatus(texts.loading ?? "加载中……");
+
+    try {
+      const posts = await postsApi.list(scope);
+      // 防止连续切换 tab 时旧请求覆盖新 tab 的数据
+      if (loadedScope !== scope) return;
+      currentPosts = posts;
+      renderTable();
+    } catch (error) {
       if (error instanceof NotLoggedInError) {
         location.replace("/admin");
         return;
@@ -236,14 +466,45 @@ const t = useTranslations(locale);
     }
   }
 
+  function syncTabStyles(): void {
+    for (const tab of filterTabs) {
+      const selected = tab.dataset.filter === activeFilter;
+      tab.setAttribute("aria-selected", selected ? "true" : "false");
+      tab.classList.toggle("btn-primary", selected);
+      tab.classList.toggle("btn-outline", !selected);
+    }
+  }
+
+  for (const tab of filterTabs) {
+    tab.addEventListener("click", () => {
+      const next = (tab.dataset.filter ?? "all") as FilterMode;
+      if (next === activeFilter) return;
+      const prevScope = activeFilter === "trash" ? "trash" : "active";
+      const nextScope = next === "trash" ? "trash" : "active";
+      activeFilter = next;
+      showNotice("");
+      syncTabStyles();
+      if (prevScope !== nextScope || loadedScope !== nextScope) {
+        void load(nextScope);
+      } else {
+        renderTable();
+      }
+    });
+  }
+
+  filterQueryInput?.addEventListener("input", () => {
+    if (loadedScope) {
+      renderTable();
+    }
+  });
+
   logoutButton?.addEventListener("click", async () => {
     try {
       await signOut();
     } finally {
-      // 不管登出接口成功与否，都回登录页 —— 本地状态已经不该继续用了
       location.replace("/admin");
     }
   });
 
-  void load();
+  void load("active");
 </script>

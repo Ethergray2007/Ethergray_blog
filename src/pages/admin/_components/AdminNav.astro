@@ -1,0 +1,79 @@
+---
+/**
+ * 后台共用顶部导航条
+ * ============================================================
+ * 自包含模块：只依赖 i18n 与 config。
+ * 统一后台各管理页（文章 / 说说 / 返回站点 / 登出）的顶栏，
+ * 避免每个后台页重复手写标题栏与登出逻辑。
+ *
+ * 想删除：连同 src/pages/admin/ 一起删除。
+ * ============================================================
+ */
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+type Props = {
+  /** 当前所在栏目 */
+  active: "posts" | "notes";
+  /** 是否显示说说管理入口（Phase 4 启用后为 true） */
+  showNotes?: boolean;
+  /** 是否显示登出按钮 */
+  showLogout?: boolean;
+};
+
+const { active, showNotes = false, showLogout = true } = Astro.props;
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+---
+
+<header
+  class="border-base-300 bg-base-100 mb-8 flex flex-wrap items-center justify-between gap-3 border-b pb-4"
+>
+  <nav
+    class="flex flex-wrap items-center gap-2"
+    aria-label={t.admin.postsTitle}
+  >
+    <a
+      href="/admin/posts"
+      class:list={[
+        "btn btn-sm",
+        active === "posts" ? "btn-primary" : "btn-ghost",
+      ]}
+      aria-current={active === "posts" ? "page" : undefined}
+    >
+      {t.admin.navPosts}
+    </a>
+    {
+      showNotes && (
+        <a
+          href="/admin/notes"
+          class:list={[
+            "btn btn-sm",
+            active === "notes" ? "btn-primary" : "btn-ghost",
+          ]}
+          aria-current={active === "notes" ? "page" : undefined}
+        >
+          {t.admin.navNotes}
+        </a>
+      )
+    }
+  </nav>
+
+  <div class="flex flex-wrap items-center gap-2">
+    <a
+      href="/"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="btn btn-ghost btn-sm"
+    >
+      {t.admin.backToSite}
+    </a>
+    {
+      showLogout && (
+        <button id="logout" type="button" class="btn btn-ghost btn-sm">
+          {t.admin.logout}
+        </button>
+      )
+    }
+  </div>
+</header>

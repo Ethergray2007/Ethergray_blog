@@ -555,6 +555,147 @@ check(
 );
 
 /* ==================================================================
+ * 11. Phase 1：回收站、修订历史、定时发布与校验加固
+ * ================================================================ */
+console.log("\n=== 11. 回收站、修订历史、定时发布与校验加固 ===");
+
+check(
+  "纯空白标题返回 422",
+  (await asUser("POST", "/api/posts", { title: "   " })).status === 422
+);
+check(
+  "超出 int4 范围的 id 返回 400（不触发数据库溢出 500）",
+  (await asUser("GET", "/api/posts/3000000000")).status === 400
+);
+check(
+  "未登录查修订历史返回 401",
+  (await asGuest("GET", "/api/posts/1/revisions")).status === 401
+);
+check(
+  "未登录恢复回收站返回 401",
+  (await asGuest("POST", "/api/posts/1/restore")).status === 401
+);
+
+const scheduledTime = "2027-06-01T08:00:00.000Z";
+const scheduled = await asUser("POST", "/api/posts", {
+  title: "定时发布测试篇",
+  slug: "scheduled-phase1",
+  body: "第一版正文",
+  status: "published",
+  publishedAt: scheduledTime,
+});
+const scheduledPost = scheduled.body?.post as
+  | Record<string, unknown>
+  | undefined;
+const scheduledId = scheduledPost?.id as number;
+check(
+  "新建文章支持指定未来 publishedAt（定时发布）",
+  scheduled.status === 201 && scheduledPost?.publishedAt === scheduledTime
+);
+check(
+  "非法 publishedAt 格式返回 422",
+  (
+    await asUser("POST", "/api/posts", {
+      title: "非法时间",
+      publishedAt: "not-a-date",
+    })
+  ).status === 422
+);
+
+// 列表投影检查（不含 body）
+const activeListRes = await asUser("GET", "/api/posts");
+const activeRows = activeListRes.body?.posts as Array<Record<string, unknown>>;
+check(
+  "GET /api/posts 列表只返回元数据，不含 body 字段",
+  activeListRes.status === 200 &&
+    activeRows.length > 0 &&
+    activeRows.every(row => !("body" in row))
+);
+
+// 空 PATCH 返回 400
+check(
+  "空对象的 PATCH 返回 400",
+  (await asUser("PATCH", `/api/posts/${scheduledId}`, {})).status === 400
+);
+
+// 修改内容生成修订历史 → 查询 → 回滚
+await asUser("PATCH", `/api/posts/${scheduledId}`, {
+  title: "定时发布第二版",
+  body: "第二版正文",
+});
+const revisionsRes = await asUser("GET", `/api/posts/${scheduledId}/revisions`);
+const revisions = revisionsRes.body?.revisions as Array<
+  Record<string, unknown>
+>;
+check(
+  "修改文章后可查到修订历史快照",
+  revisionsRes.status === 200 &&
+    revisions.length === 1 &&
+    revisions[0]?.body === "第一版正文"
+);
+
+const restoredRev = await asUser(
+  "POST",
+  `/api/posts/${scheduledId}/revisions/${revisions[0]?.id}/restore`
+);
+check(
+  "回滚历史版本成功恢复旧正文并保留原 slug",
+  restoredRev.status === 200 &&
+    (restoredRev.body?.post as Record<string, unknown>)?.body ===
+      "第一版正文" &&
+    (restoredRev.body?.post as Record<string, unknown>)?.slug ===
+      "scheduled-phase1"
+);
+
+// 软删除进回收站 → 在 trash 列表可见 → 复用 slug → 直接恢复 409 → 换 slug 恢复成功 → 彻底删除
+const trashed = await asUser("DELETE", `/api/posts/${scheduledId}`);
+check("DELETE 默认软删除成功", trashed.status === 200);
+const trashListRes = await asUser("GET", "/api/posts?scope=trash");
+const trashRows = trashListRes.body?.posts as Array<Record<string, unknown>>;
+check(
+  "GET /api/posts?scope=trash 返回已软删除文章",
+  trashListRes.status === 200 && trashRows.some(row => row.id === scheduledId)
+);
+
+const sameSlugNew = await asUser("POST", "/api/posts", {
+  title: "占用旧 slug",
+  slug: "scheduled-phase1",
+});
+check("软删除释放了 slug，新文章可直接复用", sameSlugNew.status === 201);
+
+const conflictRestore = await asUser(
+  "POST",
+  `/api/posts/${scheduledId}/restore`
+);
+check(
+  "slug 被占用时直接从回收站恢复返回 409 SLUG_TAKEN",
+  conflictRestore.status === 409 && conflictRestore.body?.code === "SLUG_TAKEN"
+);
+
+const renamedRestore = await asUser(
+  "POST",
+  `/api/posts/${scheduledId}/restore`,
+  { slug: "scheduled-phase1-back" }
+);
+check(
+  "恢复时指定新 slug 成功恢复",
+  renamedRestore.status === 200 &&
+    (renamedRestore.body?.post as Record<string, unknown>)?.slug ===
+      "scheduled-phase1-back"
+);
+
+const permDeleted = await asUser(
+  "DELETE",
+  `/api/posts/${scheduledId}?permanent=true`
+);
+check(
+  "DELETE ?permanent=true 彻底删除后不再出现在回收站",
+  permDeleted.status === 200 &&
+    (await asUser("GET", `/api/posts/${scheduledId}?includeTrash=true`))
+      .status === 404
+);
+
+/* ==================================================================
  * 汇总
  * ================================================================ */
 console.log(`\n${"=".repeat(52)}`);

@@ -3,15 +3,6 @@
  * ============================================================
  * 自包含模块：只依赖浏览器自带的 fetch 和 Better Auth 的客户端。
  *
- * 这里有两部分：
- *   authClient  登录 / 登出 / 查登录状态（Better Auth 提供）
- *   postsApi    文章的增删改查（我们自己的接口）
- *
- * 为什么登录不自己写 fetch：
- *   Better Auth 的客户端会处理好它那套 Cookie 和请求格式，
- *   自己拼容易漏细节。这是它的官方用法。
- *   文档：https://better-auth.com/docs/basic-usage
- *
  * 想删掉后台？
  *   1. 删掉 src/pages/admin/ 整个目录
  *   2. 删掉这个文件
@@ -84,20 +75,40 @@ export async function getCurrentUser(signal?: AbortSignal): Promise<{
  * 文章接口
  * ----------------------------------------------------------------- */
 
-/** 后端返回的文章形状，对应 src/db/schema.ts 的 posts 表 */
-export type AdminPost = {
+/** 后台列表返回的文章元数据（不含正文） */
+export type AdminPostSummary = {
   id: number;
+  slug: string;
+  title: string;
+  description: string;
+  tags: string[];
+  status: "draft" | "published";
+  featured: boolean;
+  publishedAt: string | null;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** 单篇文章详情（含 Markdown 正文） */
+export type AdminPost = AdminPostSummary & {
+  body: string;
+};
+
+/** 文章修订历史快照 */
+export type AdminPostRevision = {
+  id: number;
+  postId: number;
   slug: string;
   title: string;
   description: string;
   body: string;
   tags: string[];
   status: "draft" | "published";
-  featured: boolean;
-  publishedAt: string | null;
   createdAt: string;
-  updatedAt: string;
 };
+
+export type AdminPostScope = "active" | "trash";
 
 /** 未登录时抛这个，页面据此跳转到登录页 */
 export class NotLoggedInError extends Error {
@@ -127,18 +138,20 @@ type SaveResult = {
  * 发一个请求到我们自己的接口。
  *
  * @throws NotLoggedInError 当后端返回 401
- * @throws Error            其他错误，message 是后端给的中文说明
+ * @throws ApiRequestError  其他错误，message 是后端给的中文说明
  */
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  /**
-   * credentials: "same-origin" 让浏览器自动带上登录 Cookie。
-   * 不带这个的话请求发出去是匿名的，后台永远显示未登录。
-   */
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const isFormData =
+    typeof FormData !== "undefined" && options.body instanceof FormData;
+
   const response = await fetch(path, {
     credentials: "same-origin",
     ...options,
     headers: {
-      ...(options.body === undefined
+      ...(options.body === undefined || isFormData
         ? {}
         : { "content-type": "application/json" }),
       ...options.headers,
@@ -168,23 +181,26 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const postsApi = {
-  /** 全部文章（含草稿） */
-  async list(): Promise<AdminPost[]> {
-    const data = await request<{ posts: AdminPost[] }>("/api/posts");
+  /** 列出活跃文章或回收站文章（仅元数据） */
+  async list(scope: AdminPostScope = "active"): Promise<AdminPostSummary[]> {
+    const query = scope === "trash" ? "?scope=trash" : "";
+    const data = await apiRequest<{ posts: AdminPostSummary[] }>(
+      `/api/posts${query}`
+    );
 
     return data.posts;
   },
 
-  /** 单篇文章 */
+  /** 单篇文章（含正文） */
   async get(id: number): Promise<AdminPost> {
-    const data = await request<{ post: AdminPost }>(`/api/posts/${id}`);
+    const data = await apiRequest<{ post: AdminPost }>(`/api/posts/${id}`);
 
     return data.post;
   },
 
   /** 新建 */
   async create(input: Partial<AdminPost>): Promise<SaveResult> {
-    return await request<SaveResult>("/api/posts", {
+    return await apiRequest<SaveResult>("/api/posts", {
       method: "POST",
       body: JSON.stringify(input),
     });
@@ -192,14 +208,129 @@ export const postsApi = {
 
   /** 修改（只传要改的字段） */
   async update(id: number, input: Partial<AdminPost>): Promise<SaveResult> {
-    return await request<SaveResult>(`/api/posts/${id}`, {
+    return await apiRequest<SaveResult>(`/api/posts/${id}`, {
       method: "PATCH",
       body: JSON.stringify(input),
     });
   },
 
-  /** 删除 */
+  /** 软删除（移入回收站） */
   async remove(id: number): Promise<void> {
-    await request(`/api/posts/${id}`, { method: "DELETE" });
+    await apiRequest(`/api/posts/${id}`, { method: "DELETE" });
+  },
+
+  /** 彻底删除（物理删除，不可撤销） */
+  async removePermanent(id: number): Promise<void> {
+    await apiRequest(`/api/posts/${id}?permanent=true`, { method: "DELETE" });
+  },
+
+  /** 从回收站恢复 */
+  async restore(id: number, slug?: string): Promise<SaveResult> {
+    return await apiRequest<SaveResult>(`/api/posts/${id}/restore`, {
+      method: "POST",
+      body: JSON.stringify(slug ? { slug } : {}),
+    });
+  },
+
+  /** 查看修订历史 */
+  async listRevisions(id: number): Promise<AdminPostRevision[]> {
+    const data = await apiRequest<{ revisions: AdminPostRevision[] }>(
+      `/api/posts/${id}/revisions`
+    );
+
+    return data.revisions;
+  },
+
+  /** 回滚到指定修订版本 */
+  async restoreRevision(id: number, revisionId: number): Promise<SaveResult> {
+    return await apiRequest<SaveResult>(
+      `/api/posts/${id}/revisions/${revisionId}/restore`,
+      { method: "POST" }
+    );
+  },
+
+  /** 服务端渲染 Markdown 预览（复用前台同一渲染管线） */
+  async preview(
+    body: string,
+    signal?: AbortSignal
+  ): Promise<{
+    html: string;
+    headings: Array<{ depth: number; slug: string; text: string }>;
+  }> {
+    return await apiRequest<{
+      html: string;
+      headings: Array<{ depth: number; slug: string; text: string }>;
+    }>("/api/posts/preview", {
+      method: "POST",
+      body: JSON.stringify({ body }),
+      signal,
+    });
+  },
+};
+
+export type UploadedMedia = {
+  key: string;
+  url: string;
+  contentType: string;
+  size: number;
+};
+
+export const mediaApi = {
+  /** 上传单张图片到 Netlify Blobs，返回可直接写入 Markdown 的 /media/... 地址 */
+  async upload(file: File, signal?: AbortSignal): Promise<UploadedMedia> {
+    const form = new FormData();
+    form.append("file", file);
+    return await apiRequest<UploadedMedia>("/api/uploads", {
+      method: "POST",
+      body: form,
+      signal,
+    });
+  },
+};
+
+/* ------------------------------------------------------------------
+ * 说说接口
+ * ----------------------------------------------------------------- */
+
+export type AdminNote = {
+  id: number;
+  body: string;
+  tags: string[];
+  publishedAt: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const notesApi = {
+  async list(): Promise<AdminNote[]> {
+    const data = await apiRequest<{ notes: AdminNote[] }>("/api/notes");
+    return data.notes;
+  },
+
+  async create(input: {
+    body: string;
+    tags?: string[];
+    publishedAt?: string | null;
+  }): Promise<AdminNote> {
+    const data = await apiRequest<{ note: AdminNote }>("/api/notes", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    return data.note;
+  },
+
+  async update(
+    id: number,
+    input: { body?: string; tags?: string[]; publishedAt?: string | null }
+  ): Promise<AdminNote> {
+    const data = await apiRequest<{ note: AdminNote }>(`/api/notes/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+    return data.note;
+  },
+
+  async remove(id: number): Promise<void> {
+    await apiRequest(`/api/notes/${id}`, { method: "DELETE" });
   },
 };

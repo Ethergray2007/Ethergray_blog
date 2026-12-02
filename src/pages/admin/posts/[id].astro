@@ -2,23 +2,25 @@
 /**
  * 后台文章编辑器  /admin/posts/[id]
  * ============================================================
- * 自包含：只依赖 adminApi.ts 和 i18n。
+ * 自包含：只依赖 adminApi.ts、i18n 与前台同一套排版/公式/提示块样式。
  *
  * 一个文件同时处理"新建"和"编辑"：
  *   /admin/posts/new  → 新建（id 是字面量 "new"）
  *   /admin/posts/123  → 编辑第 123 篇
  *
- * 为什么不拆成两个文件：
- *   表单长得一模一样，差别只有"是否预填数据"和"保存时调 create 还是
- *   update"。拆开会让两边的大部分代码重复，改一处要记得改两处。
+ * 能力清单：
+ *   · 服务端同款 Markdown 实时预览（编辑 / 预览 / 桌面分屏）
+ *   · 定时发布（publishedAt 本地日期时间选择）
+ *   · 粘贴 / 拖拽 / 点击上传图片至 Netlify Blobs（/api/uploads）
+ *   · 浏览器 localStorage 本地草稿防丢暂存与恢复提示
+ *   · 修订历史查看与一键回滚
+ *   · 未保存修改 beforeunload 离开保护
  *
  * 想删掉这个页面？连同 src/pages/admin/ 整个目录一起删。
- *
- * 【为什么 prerender = false】
- * 动态后台页面，需要每次请求由服务端渲染。
  * ============================================================
  */
 import Layout from "@/layouts/Layout.astro";
+import "@/styles/katex.css";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
 
@@ -28,25 +30,56 @@ const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 
 const { id = "new" } = Astro.params;
-
-/**
- * 在服务端就判断出是新建还是编辑，把结果写进页面。
- *
- * 这样客户端脚本不用再去解析 URL —— 少一处可能出错的地方。
- * 注意 "NaN" 的情况：/admin/posts/abc 这种地址会被当成编辑一个
- * 不存在的 id，加载时后端会返回 404，然后提示用户。
- */
 const isNew = id === "new";
 const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
 ---
 
 <Layout title={`${pageTitle} | ${config.site.title}`}>
-  <main class="mx-auto max-w-3xl px-6 py-12">
-    <div class="mb-8 flex flex-wrap items-center justify-between gap-4">
+  <main class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
       <h1 class="text-2xl font-bold">{pageTitle}</h1>
-      <a href="/admin/posts" class="btn btn-ghost btn-sm">
-        {t.admin.backToList}
-      </a>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          id="open-revisions"
+          type="button"
+          class="btn btn-outline btn-sm"
+          hidden={isNew}
+        >
+          {t.admin.revisionsButton}
+        </button>
+        <a href="/admin/posts" class="btn btn-ghost btn-sm">
+          {t.admin.backToList}
+        </a>
+      </div>
+    </div>
+
+    {/* 本地草稿恢复横幅（默认隐藏） */}
+    <div
+      id="local-draft-banner"
+      role="status"
+      aria-live="polite"
+      class="border-primary/40 bg-base-100 rounded-box mb-4 flex flex-wrap items-center justify-between gap-3 border px-4 py-3 text-sm"
+      hidden
+    >
+      <span id="local-draft-message" class="text-base-content-strong">
+        {t.admin.localDraftFound}
+      </span>
+      <div class="flex items-center gap-2">
+        <button
+          id="restore-local-draft"
+          type="button"
+          class="btn btn-primary btn-xs"
+        >
+          {t.admin.restoreLocalDraft}
+        </button>
+        <button
+          id="discard-local-draft"
+          type="button"
+          class="btn btn-ghost btn-xs"
+        >
+          {t.admin.discardLocalDraft}
+        </button>
+      </div>
     </div>
 
     <p
@@ -71,30 +104,34 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
         class="flex min-w-0 flex-col gap-5"
         disabled={!isNew}
       >
-        {/* 标题 */}
-        <div>
-          <label class="label" for="title">
-            <span class="label-text">{t.admin.fieldTitle}</span>
-          </label>
-          <input
-            id="title"
-            type="text"
-            class="input input-bordered w-full text-base sm:text-sm"
-            required
-          />
-        </div>
+        <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+          {/* 标题 */}
+          <div>
+            <label class="label" for="title">
+              <span class="label-text">{t.admin.fieldTitle}</span>
+            </label>
+            <input
+              id="title"
+              type="text"
+              class="input input-bordered w-full text-base sm:text-sm"
+              required
+            />
+          </div>
 
-        {/* 网址标识 */}
-        <div>
-          <label class="label" for="slug">
-            <span class="label-text">{t.admin.fieldSlug}</span>
-          </label>
-          <input
-            id="slug"
-            type="text"
-            class="input input-bordered w-full text-base sm:text-sm"
-          />
-          <p class="mt-1 text-xs opacity-60">{t.admin.slugHint}</p>
+          {/* 网址标识 */}
+          <div>
+            <label class="label" for="slug">
+              <span class="label-text">{t.admin.fieldSlug}</span>
+            </label>
+            <input
+              id="slug"
+              type="text"
+              class="input input-bordered w-full text-base sm:text-sm"
+            />
+            <p class="text-base-content-muted mt-1 text-xs">
+              {t.admin.slugHint}
+            </p>
+          </div>
         </div>
 
         {/* 摘要 */}
@@ -109,26 +146,101 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
           />
         </div>
 
-        {/* 正文 */}
+        {/* 正文（支持编辑 / 预览 / 桌面分屏 + 拖拽/粘贴上传图片） */}
         <div>
-          <label class="label" for="body">
-            <span class="label-text">{t.admin.fieldBody}</span>
-          </label>
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <label class="label p-0" for="body">
+              <span class="label-text">{t.admin.fieldBody}</span>
+            </label>
 
-          {
-            /*
-          ⚠️ `text-base sm:text-sm` 看着绕，但不能只写 text-sm：
-          移动端 Safari（iOS）在聚焦 font-size < 16px 的输入框时会
-          **自动放大整个页面**，而且不会自己缩回去 —— 手机上写作时
-          每点一次正文框就被放大一次。所以手机上强制 16px，
-          桌面端才回到 14px。标题 / 摘要 / 标签那几个框同理。
-        */
-          }
-          <textarea
-            id="body"
-            rows="16"
-            class="textarea textarea-bordered w-full font-mono text-base sm:text-sm"
-          ></textarea>
+            <div class="flex flex-wrap items-center gap-2">
+              <input
+                id="image-file-input"
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                hidden
+              />
+              <button
+                id="insert-image-btn"
+                type="button"
+                class="btn btn-outline btn-xs"
+              >
+                {t.admin.insertImage}
+              </button>
+
+              <div class="join" role="group" aria-label={t.admin.fieldBody}>
+                <button
+                  type="button"
+                  data-editor-mode="edit"
+                  aria-pressed="true"
+                  class="btn btn-xs join-item btn-primary"
+                >
+                  {t.admin.modeEdit}
+                </button>
+                <button
+                  type="button"
+                  data-editor-mode="split"
+                  aria-pressed="false"
+                  class="btn btn-xs join-item btn-outline hidden lg:inline-flex"
+                >
+                  {t.admin.modeSplit}
+                </button>
+                <button
+                  type="button"
+                  data-editor-mode="preview"
+                  aria-pressed="false"
+                  class="btn btn-xs join-item btn-outline"
+                >
+                  {t.admin.modePreview}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div
+            id="editor-workspace"
+            data-mode="edit"
+            class="grid grid-cols-1 gap-4"
+          >
+            <div id="body-pane" class="min-w-0">
+              {
+                /*
+                  ⚠️ `text-base sm:text-sm` 避免 iOS Safari 聚焦 < 16px 输入框自动放大整页。
+                */
+              }
+              <textarea
+                id="body"
+                rows="18"
+                class="textarea textarea-bordered min-h-[24rem] w-full font-mono text-base sm:text-sm"
+              ></textarea>
+              <p
+                id="upload-status"
+                role="status"
+                aria-live="polite"
+                class="text-base-content-muted mt-1 text-xs"
+              >
+                {t.admin.uploadImageHint}
+              </p>
+            </div>
+
+            <div
+              id="preview-pane"
+              class="border-base-300 bg-base-100 rounded-box hidden min-h-[24rem] min-w-0 overflow-auto border p-5"
+            >
+              <p
+                id="preview-status"
+                class="text-base-content-muted text-sm"
+                aria-live="polite"
+              >
+                {t.admin.previewEmpty}
+              </p>
+              <div
+                id="preview-content"
+                class="app-prose prose-pre:bg-(--shiki-light-bg) dark:prose-pre:bg-(--shiki-dark-bg) w-full min-w-0"
+              >
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* 标签 */}
@@ -141,28 +253,60 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
             type="text"
             class="input input-bordered w-full text-base sm:text-sm"
           />
-          <p class="mt-1 text-xs opacity-60">{t.admin.tagsHint}</p>
+          <p class="text-base-content-muted mt-1 text-xs">{t.admin.tagsHint}</p>
         </div>
 
-        {/* 状态 + 置顶 */}
-        <div class="flex flex-wrap items-center gap-6">
-          <div class="flex items-center gap-2">
-            <label class="label" for="post-status">
-              <span class="label-text">{t.admin.fieldStatus}</span>
+        {/* 状态 + 发布时间（定时发布） + 置顶 */}
+        <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div class="flex flex-wrap items-center gap-6">
+            <div class="flex items-center gap-2">
+              <label class="label" for="post-status">
+                <span class="label-text">{t.admin.fieldStatus}</span>
+              </label>
+              <select
+                id="post-status"
+                class="select select-bordered select-sm text-base sm:text-sm"
+              >
+                <option value="draft">{t.admin.statusDraft}</option>
+                <option value="published">{t.admin.statusPublished}</option>
+              </select>
+            </div>
+
+            <label class="flex cursor-pointer items-center gap-2">
+              <input
+                id="featured"
+                type="checkbox"
+                class="checkbox checkbox-sm"
+              />
+              <span class="text-sm">{t.admin.fieldFeatured}</span>
             </label>
-            <select id="post-status" class="select select-bordered select-sm">
-              <option value="draft">{t.admin.statusDraft}</option>
-              <option value="published">{t.admin.statusPublished}</option>
-            </select>
           </div>
 
-          <label class="flex cursor-pointer items-center gap-2">
-            <input id="featured" type="checkbox" class="checkbox checkbox-sm" />
-            <span class="text-sm">{t.admin.fieldFeatured}</span>
-          </label>
+          <div>
+            <label class="label" for="published-at">
+              <span class="label-text">{t.admin.fieldPublishedAt}</span>
+            </label>
+            <div class="flex items-center gap-2">
+              <input
+                id="published-at"
+                type="datetime-local"
+                class="input input-bordered input-sm flex-1 text-base sm:text-sm"
+              />
+              <button
+                id="clear-published-at"
+                type="button"
+                class="btn btn-ghost btn-sm"
+              >
+                {t.admin.clearPublishedAt}
+              </button>
+            </div>
+            <p class="text-base-content-muted mt-1 text-xs">
+              {t.admin.publishedAtHint}
+            </p>
+          </div>
         </div>
 
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3">
           <button
             id="save"
             type="submit"
@@ -173,6 +317,16 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
           </button>
           <span id="saved" class="text-success text-sm" aria-live="polite"
           ></span>
+          <a
+            id="view-live-post"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="link link-primary text-sm font-medium"
+            hidden
+          >
+            {t.admin.viewLivePost}
+          </a>
         </div>
         <p
           id="unsaved-status"
@@ -191,7 +345,36 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       </fieldset>
     </form>
   </main>
+
+  {/* 修订历史弹窗 */}
+  <dialog id="revisions-dialog" class="modal">
+    <div class="modal-box max-w-3xl">
+      <div class="mb-4 flex items-center justify-between gap-4">
+        <h2 class="text-lg font-bold">{t.admin.revisionsTitle}</h2>
+        <form method="dialog">
+          <button type="submit" class="btn btn-ghost btn-sm">
+            {t.admin.closeDialog}
+          </button>
+        </form>
+      </div>
+      <p
+        id="revisions-status"
+        class="text-base-content-muted mb-3 text-sm"
+        role="status"
+        aria-live="polite"
+      >
+      </p>
+      <ul id="revisions-list" class="space-y-3"></ul>
+    </div>
+    <form method="dialog" class="modal-backdrop">
+      <button type="submit" aria-label={t.admin.closeDialog}></button>
+    </form>
+  </dialog>
 </Layout>
+
+<style is:global>
+  @import "rehype-callouts/theme/obsidian";
+</style>
 
 <script
   type="application/json"
@@ -216,21 +399,45 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       apiSlugTaken: t.admin.apiSlugTaken,
       apiInternal: t.admin.apiInternal,
       apiRequestFailed: t.admin.apiRequestFailed,
+      previewLoading: t.admin.previewLoading,
+      previewEmpty: t.admin.previewEmpty,
+      previewFailed: t.admin.previewFailed,
+      uploadingImage: t.admin.uploadingImage,
+      uploadImageFailed: t.admin.uploadImageFailed,
+      uploadImageHint: t.admin.uploadImageHint,
+      revisionsLoading: t.admin.revisionsLoading,
+      revisionsEmpty: t.admin.revisionsEmpty,
+      revisionsLoadFailed: t.admin.revisionsLoadFailed,
+      restoreRevision: t.admin.restoreRevision,
+      confirmRestoreRevision: t.admin.confirmRestoreRevision,
+      revisionRestored: t.admin.revisionRestored,
+      statusDraft: t.admin.statusDraft,
+      statusPublished: t.admin.statusPublished,
     },
   })}
 />
 
 <script>
   import {
+    mediaApi,
     postsApi,
     ApiRequestError,
     NotLoggedInError,
+    type AdminPost,
+    type AdminPostRevision,
   } from "@/utils/adminApi";
 
   type EditorConfig = {
     isNew: boolean;
     id: string;
     texts: Record<string, string>;
+  };
+
+  type EditorMode = "edit" | "split" | "preview";
+
+  type LocalDraftPayload = {
+    savedAt: number;
+    form: Record<string, unknown>;
   };
 
   const cfg = JSON.parse(
@@ -253,21 +460,91 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
   const statusSelect =
     document.querySelector<HTMLSelectElement>("#post-status");
   const featuredInput = document.querySelector<HTMLInputElement>("#featured");
+  const publishedAtInput =
+    document.querySelector<HTMLInputElement>("#published-at");
+  const clearPublishedAtBtn = document.querySelector<HTMLButtonElement>(
+    "#clear-published-at"
+  );
   const saveButton = document.querySelector<HTMLButtonElement>("#save");
   const statusEl =
     document.querySelector<HTMLParagraphElement>("#status-message");
   const savedEl = document.querySelector<HTMLSpanElement>("#saved");
+  const viewLivePostEl =
+    document.querySelector<HTMLAnchorElement>("#view-live-post");
   const publicationStatusEl = document.querySelector<HTMLParagraphElement>(
     "#publication-status"
   );
+
+  const workspace = document.querySelector<HTMLDivElement>("#editor-workspace");
+  const bodyPane = document.querySelector<HTMLDivElement>("#body-pane");
+  const previewPane = document.querySelector<HTMLDivElement>("#preview-pane");
+  const previewStatusEl =
+    document.querySelector<HTMLParagraphElement>("#preview-status");
+  const previewContentEl =
+    document.querySelector<HTMLDivElement>("#preview-content");
+  const modeButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>("[data-editor-mode]")
+  );
+
+  const imageFileInput =
+    document.querySelector<HTMLInputElement>("#image-file-input");
+  const insertImageBtn =
+    document.querySelector<HTMLButtonElement>("#insert-image-btn");
+  const uploadStatusEl =
+    document.querySelector<HTMLParagraphElement>("#upload-status");
+
+  const localDraftBanner = document.querySelector<HTMLDivElement>(
+    "#local-draft-banner"
+  );
+  const restoreLocalDraftBtn = document.querySelector<HTMLButtonElement>(
+    "#restore-local-draft"
+  );
+  const discardLocalDraftBtn = document.querySelector<HTMLButtonElement>(
+    "#discard-local-draft"
+  );
+
+  const openRevisionsBtn =
+    document.querySelector<HTMLButtonElement>("#open-revisions");
+  const revisionsDialog =
+    document.querySelector<HTMLDialogElement>("#revisions-dialog");
+  const revisionsStatusEl =
+    document.querySelector<HTMLParagraphElement>("#revisions-status");
+  const revisionsListEl =
+    document.querySelector<HTMLUListElement>("#revisions-list");
 
   let currentId: number | null = cfg.isNew ? null : Number(cfg.id);
   let ready = cfg.isNew;
   let loading = false;
   let saving = false;
   let savedSnapshot = "";
+  let editorMode: EditorMode = "edit";
+  let previewTimer: number | undefined;
+  let previewAbort: AbortController | undefined;
+  let previewSeq = 0;
+  let localDraftTimer: number | undefined;
+  let pendingLocalDraft: LocalDraftPayload | null = null;
 
-  /** 显示一条错误提示 */
+  function draftStorageKey(): string {
+    return `ethergray-admin-draft:${currentId === null ? "new" : String(currentId)}`;
+  }
+
+  /** 把 ISO 时间转换为 datetime-local 接受的本地 YYYY-MM-DDTHH:mm 字符串 */
+  function toDateTimeLocal(iso: string | null): string {
+    if (!iso) return "";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  /** 把 datetime-local 值转成 ISO 字符串；留空返回 null */
+  function fromDateTimeLocal(value: string): string | null {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const date = new Date(trimmed);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+
   function showError(text: string): void {
     if (statusEl) {
       statusEl.textContent = text;
@@ -293,27 +570,24 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
     return error instanceof Error ? error.message : fallback;
   }
 
-  /** 清掉错误和"已保存"提示 */
   function clearMessages(): void {
-    if (statusEl) {
-      statusEl.textContent = "";
-    }
+    if (statusEl) statusEl.textContent = "";
+    if (savedEl) savedEl.textContent = "";
+    if (publicationStatusEl) publicationStatusEl.textContent = "";
+  }
 
-    if (savedEl) {
-      savedEl.textContent = "";
-    }
-
-    if (publicationStatusEl) {
-      publicationStatusEl.textContent = "";
+  function updateLivePostLink(post: Pick<AdminPost, "status" | "slug">): void {
+    if (!viewLivePostEl) return;
+    if (post.status === "published" && post.slug) {
+      viewLivePostEl.href = `/posts/${encodeURIComponent(post.slug)}/`;
+      viewLivePostEl.hidden = false;
+    } else {
+      viewLivePostEl.hidden = true;
     }
   }
 
   /** 把表单内容收集成一个对象 */
   function collectForm(): Record<string, unknown> {
-    /**
-     * 同时兼容中英文逗号分隔，顺便去掉空项、首尾空格与重复标签。
-     * 避免中文输入法误敲全角逗号把多个标签粘成一个。
-     */
     const tags = [
       ...new Set(
         (tagsInput?.value ?? "")
@@ -323,7 +597,7 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       ),
     ];
 
-    return {
+    const payload: Record<string, unknown> = {
       title: titleInput?.value.trim() ?? "",
       slug: slugInput?.value.trim() ?? "",
       description: descriptionInput?.value.trim() ?? "",
@@ -332,10 +606,104 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       status: statusSelect?.value ?? "draft",
       featured: featuredInput?.checked ?? false,
     };
+
+    const publishedIso = fromDateTimeLocal(publishedAtInput?.value ?? "");
+    if (publishedIso !== null) {
+      payload.publishedAt = publishedIso;
+    }
+
+    return payload;
+  }
+
+  function applyFormData(data: Record<string, unknown>): void {
+    if (titleInput && typeof data.title === "string") {
+      titleInput.value = data.title;
+    }
+    if (slugInput && typeof data.slug === "string") {
+      slugInput.value = data.slug;
+    }
+    if (descriptionInput && typeof data.description === "string") {
+      descriptionInput.value = data.description;
+    }
+    if (bodyInput && typeof data.body === "string") {
+      bodyInput.value = data.body;
+    }
+    if (tagsInput && Array.isArray(data.tags)) {
+      tagsInput.value = data.tags.map(String).join(", ");
+    }
+    if (statusSelect && typeof data.status === "string") {
+      statusSelect.value = data.status;
+    }
+    if (featuredInput && typeof data.featured === "boolean") {
+      featuredInput.checked = data.featured;
+    }
+    if (publishedAtInput) {
+      publishedAtInput.value =
+        typeof data.publishedAt === "string"
+          ? toDateTimeLocal(data.publishedAt)
+          : "";
+    }
   }
 
   function hasUnsavedChanges(): boolean {
     return saving || (ready && JSON.stringify(collectForm()) !== savedSnapshot);
+  }
+
+  function scheduleLocalDraftSave(): void {
+    window.clearTimeout(localDraftTimer);
+    if (!ready) return;
+
+    localDraftTimer = window.setTimeout(() => {
+      try {
+        const snapshot = collectForm();
+        if (JSON.stringify(snapshot) === savedSnapshot) {
+          localStorage.removeItem(draftStorageKey());
+          return;
+        }
+        const payload: LocalDraftPayload = {
+          savedAt: Date.now(),
+          form: snapshot,
+        };
+        localStorage.setItem(draftStorageKey(), JSON.stringify(payload));
+      } catch {
+        // 无痕模式或存储已满时静默跳过本地草稿保护
+      }
+    }, 600);
+  }
+
+  function clearLocalDraft(key = draftStorageKey()): void {
+    window.clearTimeout(localDraftTimer);
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // 忽略
+    }
+    pendingLocalDraft = null;
+    if (localDraftBanner) localDraftBanner.hidden = true;
+  }
+
+  function checkLocalDraft(serverUpdatedAtMs: number): void {
+    try {
+      const raw = localStorage.getItem(draftStorageKey());
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as LocalDraftPayload;
+      if (
+        !parsed ||
+        typeof parsed.savedAt !== "number" ||
+        !parsed.form ||
+        parsed.savedAt <= serverUpdatedAtMs
+      ) {
+        return;
+      }
+      if (JSON.stringify(parsed.form) === savedSnapshot) {
+        localStorage.removeItem(draftStorageKey());
+        return;
+      }
+      pendingLocalDraft = parsed;
+      if (localDraftBanner) localDraftBanner.hidden = false;
+    } catch {
+      // 损坏的本地缓存忽略即可
+    }
   }
 
   function updateUnsavedStatus(): void {
@@ -350,12 +718,299 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
     if (dirty && savedEl) {
       savedEl.textContent = "";
     }
+
+    scheduleLocalDraftSave();
   }
 
   function setReady(value: boolean): void {
     ready = value;
     if (fields) fields.disabled = !value;
     if (saveButton) saveButton.disabled = !value || saving;
+    if (openRevisionsBtn) {
+      openRevisionsBtn.hidden = currentId === null || !value;
+    }
+  }
+
+  /* ------------------------------------------------------------------
+   * Markdown 实时预览（走服务端 POST /api/posts/preview，与线上渲染同源）
+   * ----------------------------------------------------------------- */
+  function setEditorMode(mode: EditorMode): void {
+    editorMode = mode;
+    if (workspace) {
+      workspace.dataset.mode = mode;
+      workspace.classList.toggle("lg:grid-cols-2", mode === "split");
+    }
+    bodyPane?.classList.toggle("hidden", mode === "preview");
+    previewPane?.classList.toggle("hidden", mode === "edit");
+
+    for (const btn of modeButtons) {
+      const active = btn.dataset.editorMode === mode;
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+      btn.classList.toggle("btn-primary", active);
+      btn.classList.toggle("btn-outline", !active);
+    }
+
+    if (mode !== "edit") {
+      schedulePreview(0);
+    }
+  }
+
+  function schedulePreview(delayMs = 400): void {
+    window.clearTimeout(previewTimer);
+    if (editorMode === "edit") return;
+
+    const markdown = bodyInput?.value ?? "";
+    if (!markdown.trim()) {
+      previewAbort?.abort();
+      if (previewContentEl) previewContentEl.replaceChildren();
+      if (previewStatusEl) {
+        previewStatusEl.textContent = cfg.texts.previewEmpty ?? "";
+        previewStatusEl.hidden = false;
+      }
+      return;
+    }
+
+    previewTimer = window.setTimeout(async () => {
+      const seq = ++previewSeq;
+      previewAbort?.abort();
+      previewAbort = new AbortController();
+
+      if (previewStatusEl) {
+        previewStatusEl.textContent = cfg.texts.previewLoading ?? "";
+        previewStatusEl.hidden = false;
+      }
+
+      try {
+        const result = await postsApi.preview(markdown, previewAbort.signal);
+        if (seq !== previewSeq) return;
+        if (previewContentEl) {
+          // 内容来自受博主鉴权的同站 Markdown 渲染接口
+          previewContentEl.innerHTML = result.html;
+        }
+        if (previewStatusEl) previewStatusEl.hidden = true;
+      } catch (error) {
+        if (error instanceof NotLoggedInError) {
+          location.replace("/admin");
+          return;
+        }
+        if (
+          seq === previewSeq &&
+          !(error instanceof DOMException && error.name === "AbortError")
+        ) {
+          if (previewStatusEl) {
+            previewStatusEl.textContent = cfg.texts.previewFailed ?? "";
+            previewStatusEl.hidden = false;
+          }
+        }
+      }
+    }, delayMs);
+  }
+
+  /* ------------------------------------------------------------------
+   * 图片上传（点击 / 粘贴 / 拖拽 → POST /api/uploads → 插入 Markdown）
+   * ----------------------------------------------------------------- */
+  function insertTextAtCursor(
+    textarea: HTMLTextAreaElement,
+    snippet: string
+  ): void {
+    const start = textarea.selectionStart ?? textarea.value.length;
+    const end = textarea.selectionEnd ?? textarea.value.length;
+    const before = textarea.value.slice(0, start);
+    const after = textarea.value.slice(end);
+    textarea.value = `${before}${snippet}${after}`;
+    const caret = start + snippet.length;
+    textarea.setSelectionRange(caret, caret);
+    textarea.focus();
+  }
+
+  async function uploadAndInsertImage(file: File): Promise<void> {
+    if (!bodyInput || !ready) return;
+
+    const placeholder = `![${cfg.texts.uploadingImage ?? "uploading..."}]()`;
+    insertTextAtCursor(bodyInput, placeholder);
+    updateUnsavedStatus();
+
+    if (uploadStatusEl) {
+      uploadStatusEl.textContent = cfg.texts.uploadingImage ?? "";
+      uploadStatusEl.classList.remove("text-error");
+    }
+
+    try {
+      const uploaded = await mediaApi.upload(file);
+      const safeAlt = (file.name.replace(/\.[^.]+$/, "") || "image")
+        .replace(/[\[\]]/g, "")
+        .slice(0, 40);
+      const markdown = `![${safeAlt}](${uploaded.url})`;
+      bodyInput.value = bodyInput.value.replace(placeholder, markdown);
+      if (uploadStatusEl) {
+        uploadStatusEl.textContent = cfg.texts.uploadImageHint ?? "";
+      }
+      updateUnsavedStatus();
+      schedulePreview(100);
+    } catch (error) {
+      bodyInput.value = bodyInput.value.replace(placeholder, "");
+      if (error instanceof NotLoggedInError) {
+        location.replace("/admin");
+        return;
+      }
+      if (uploadStatusEl) {
+        uploadStatusEl.textContent = errorMessage(
+          error,
+          cfg.texts.uploadImageFailed ?? ""
+        );
+        uploadStatusEl.classList.add("text-error");
+      }
+      updateUnsavedStatus();
+    }
+  }
+
+  /* ------------------------------------------------------------------
+   * 修订历史查看与一键回滚
+   * ----------------------------------------------------------------- */
+  function formatRevisionDate(iso: string): string {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime())
+      ? iso
+      : date.toLocaleString("zh-CN", {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+  }
+
+  function renderRevisions(revisions: AdminPostRevision[]): void {
+    if (!revisionsListEl || !revisionsStatusEl) return;
+    revisionsListEl.replaceChildren();
+
+    if (revisions.length === 0) {
+      revisionsStatusEl.textContent = cfg.texts.revisionsEmpty ?? "";
+      return;
+    }
+
+    revisionsStatusEl.textContent = "";
+
+    for (const rev of revisions) {
+      const li = document.createElement("li");
+      li.className = "border-base-300 bg-base-100 rounded-box border p-4";
+
+      const header = document.createElement("div");
+      header.className = "flex flex-wrap items-center justify-between gap-2";
+
+      const meta = document.createElement("div");
+      const title = document.createElement("div");
+      title.className = "font-semibold";
+      title.textContent = rev.title;
+
+      const time = document.createElement("div");
+      time.className = "text-base-content-muted text-xs";
+      const statusLabel =
+        rev.status === "published"
+          ? (cfg.texts.statusPublished ?? "已发布")
+          : (cfg.texts.statusDraft ?? "草稿");
+      time.textContent = `${formatRevisionDate(rev.createdAt)} · ${statusLabel} · ${rev.body.length} 字`;
+      meta.append(title, time);
+
+      const restoreBtn = document.createElement("button");
+      restoreBtn.type = "button";
+      restoreBtn.className = "btn btn-outline btn-xs";
+      restoreBtn.textContent = cfg.texts.restoreRevision ?? "回滚";
+      restoreBtn.addEventListener("click", () => {
+        void handleRestoreRevision(rev, restoreBtn);
+      });
+
+      header.append(meta, restoreBtn);
+
+      const details = document.createElement("details");
+      details.className = "mt-2";
+      const summary = document.createElement("summary");
+      summary.className = "text-base-content-muted cursor-pointer text-xs";
+      summary.textContent = rev.description || `/${rev.slug}`;
+      const pre = document.createElement("pre");
+      pre.className =
+        "bg-base-200 mt-2 max-h-48 overflow-auto rounded p-3 font-mono text-xs whitespace-pre-wrap";
+      pre.textContent = rev.body;
+      details.append(summary, pre);
+
+      li.append(header, details);
+      revisionsListEl.append(li);
+    }
+  }
+
+  async function handleRestoreRevision(
+    rev: AdminPostRevision,
+    button: HTMLButtonElement
+  ): Promise<void> {
+    if (currentId === null) return;
+    if (!confirm(cfg.texts.confirmRestoreRevision ?? "确定回滚到此版本？")) {
+      return;
+    }
+
+    button.disabled = true;
+    try {
+      const { post } = await postsApi.restoreRevision(currentId, rev.id);
+      fillPostIntoForm(post);
+      clearLocalDraft();
+      revisionsDialog?.close();
+      if (savedEl) savedEl.textContent = cfg.texts.revisionRestored ?? "";
+      schedulePreview(0);
+    } catch (error) {
+      if (error instanceof NotLoggedInError) {
+        location.replace("/admin");
+        return;
+      }
+      button.disabled = false;
+      if (revisionsStatusEl) {
+        revisionsStatusEl.textContent = errorMessage(
+          error,
+          cfg.texts.saveFailed ?? ""
+        );
+      }
+    }
+  }
+
+  async function openRevisionsModal(): Promise<void> {
+    if (currentId === null || !revisionsDialog) return;
+    revisionsDialog.showModal();
+    if (revisionsListEl) revisionsListEl.replaceChildren();
+    if (revisionsStatusEl) {
+      revisionsStatusEl.textContent = cfg.texts.revisionsLoading ?? "";
+    }
+
+    try {
+      const revisions = await postsApi.listRevisions(currentId);
+      renderRevisions(revisions);
+    } catch (error) {
+      if (error instanceof NotLoggedInError) {
+        location.replace("/admin");
+        return;
+      }
+      if (revisionsStatusEl) {
+        revisionsStatusEl.textContent = errorMessage(
+          error,
+          cfg.texts.revisionsLoadFailed ?? ""
+        );
+      }
+    }
+  }
+
+  function fillPostIntoForm(post: AdminPost): void {
+    if (titleInput) titleInput.value = post.title;
+    if (slugInput) slugInput.value = post.slug;
+    if (descriptionInput) descriptionInput.value = post.description;
+    if (bodyInput) bodyInput.value = post.body;
+    if (tagsInput) tagsInput.value = post.tags.join(", ");
+    if (statusSelect) statusSelect.value = post.status;
+    if (featuredInput) featuredInput.checked = post.featured;
+    if (publishedAtInput) {
+      publishedAtInput.value = toDateTimeLocal(post.publishedAt);
+    }
+
+    savedSnapshot = JSON.stringify(collectForm());
+    updateLivePostLink(post);
+    updateUnsavedStatus();
   }
 
   /** 编辑模式下把文章内容填进表单 */
@@ -381,20 +1036,13 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
 
     try {
       const post = await postsApi.get(currentId);
-
-      if (titleInput) titleInput.value = post.title;
-      if (slugInput) slugInput.value = post.slug;
-      if (descriptionInput) descriptionInput.value = post.description;
-      if (bodyInput) bodyInput.value = post.body;
-      if (tagsInput) tagsInput.value = post.tags.join(", ");
-      if (statusSelect) statusSelect.value = post.status;
-      if (featuredInput) featuredInput.checked = post.featured;
-
-      // 必须在字段填好后才建立基线，否则刚加载的文章会被误判为未保存。
-      savedSnapshot = JSON.stringify(collectForm());
+      fillPostIntoForm(post);
       setReady(true);
       clearMessages();
       updateUnsavedStatus();
+
+      const updatedMs = Date.parse(post.updatedAt);
+      checkLocalDraft(Number.isNaN(updatedMs) ? 0 : updatedMs);
     } catch (error) {
       if (error instanceof NotLoggedInError) {
         location.replace("/admin");
@@ -410,7 +1058,6 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
 
   form?.addEventListener("submit", async event => {
     event.preventDefault();
-    // disabled 只挡正常点击；脚本提交、重复按键也不能绕过加载和请求状态。
     if (!ready || saving) return;
 
     clearMessages();
@@ -430,34 +1077,54 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       saveButton.textContent = cfg.texts.saving ?? "";
     }
 
+    const prevDraftKey = draftStorageKey();
+
     try {
       const { post } =
         currentId === null
           ? await postsApi.create(data)
           : await postsApi.update(currentId, data);
 
-      /**
-       * 新建成功后记住 id，这样再点保存就是"更新"而不是又建一篇。
-       * 顺便把地址换成编辑页，刷新浏览器不会变成再建一篇。
-       */
       if (currentId === null) {
         currentId = post.id;
         history.replaceState(null, "", `/admin/posts/${post.id}`);
+        if (openRevisionsBtn) openRevisionsBtn.hidden = false;
       }
 
-      // 只同步请求里那份 slug；保存期间新输入的 slug 不能被旧响应覆盖。
       if (slugInput && slugInput.value.trim() === data.slug) {
         slugInput.value = post.slug;
       }
 
-      // 记录这次真正提交的快照，而非响应到来时的表单；期间继续写的内容仍未保存。
-      savedSnapshot = JSON.stringify({ ...data, slug: post.slug });
+      // 若本次提交未指定发布时间而服务端自动补了发布时间，仅在输入框仍空时回填
+      const submittedPublishedAt =
+        typeof data.publishedAt === "string" ? data.publishedAt : null;
+      const syncedSnapshot: Record<string, unknown> = {
+        ...data,
+        slug: post.slug,
+      };
+      if (
+        publishedAtInput &&
+        submittedPublishedAt === null &&
+        publishedAtInput.value === "" &&
+        post.publishedAt
+      ) {
+        const formatted = toDateTimeLocal(post.publishedAt);
+        publishedAtInput.value = formatted;
+        const normalized = fromDateTimeLocal(formatted);
+        if (normalized !== null) {
+          syncedSnapshot.publishedAt = normalized;
+        }
+      }
+
+      savedSnapshot = JSON.stringify(syncedSnapshot);
+      clearLocalDraft(prevDraftKey);
+      clearLocalDraft();
+      updateLivePostLink(post);
 
       if (savedEl) {
         savedEl.textContent = cfg.texts.saved ?? "";
       }
 
-      // 以服务器返回的实际状态提示，避免保存期间的表单编辑影响已发布结果。
       if (publicationStatusEl) {
         publicationStatusEl.textContent =
           post.status === "draft"
@@ -481,21 +1148,87 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
     }
   });
 
+  for (const btn of modeButtons) {
+    btn.addEventListener("click", () => {
+      const mode = (btn.dataset.editorMode ?? "edit") as EditorMode;
+      setEditorMode(mode);
+    });
+  }
+
+  insertImageBtn?.addEventListener("click", () => imageFileInput?.click());
+  imageFileInput?.addEventListener("change", () => {
+    const file = imageFileInput.files?.[0];
+    imageFileInput.value = "";
+    if (file) {
+      void uploadAndInsertImage(file);
+    }
+  });
+
+  bodyInput?.addEventListener("paste", event => {
+    const files = Array.from(event.clipboardData?.files ?? []).filter(file =>
+      file.type.startsWith("image/")
+    );
+    if (files.length === 0) return;
+    event.preventDefault();
+    for (const file of files) {
+      void uploadAndInsertImage(file);
+    }
+  });
+
+  bodyInput?.addEventListener("dragover", event => {
+    if (event.dataTransfer?.types.includes("Files")) {
+      event.preventDefault();
+    }
+  });
+
+  bodyInput?.addEventListener("drop", event => {
+    const files = Array.from(event.dataTransfer?.files ?? []).filter(file =>
+      file.type.startsWith("image/")
+    );
+    if (files.length === 0) return;
+    event.preventDefault();
+    for (const file of files) {
+      void uploadAndInsertImage(file);
+    }
+  });
+
+  bodyInput?.addEventListener("input", () => schedulePreview(400));
+
+  clearPublishedAtBtn?.addEventListener("click", () => {
+    if (!publishedAtInput) return;
+    publishedAtInput.value = "";
+    updateUnsavedStatus();
+  });
+
+  restoreLocalDraftBtn?.addEventListener("click", () => {
+    if (!pendingLocalDraft) return;
+    applyFormData(pendingLocalDraft.form);
+    if (localDraftBanner) localDraftBanner.hidden = true;
+    pendingLocalDraft = null;
+    updateUnsavedStatus();
+    schedulePreview(0);
+  });
+
+  discardLocalDraftBtn?.addEventListener("click", () => {
+    clearLocalDraft();
+  });
+
+  openRevisionsBtn?.addEventListener("click", () => void openRevisionsModal());
   retryLoadButton?.addEventListener("click", () => void loadExisting());
   form?.addEventListener("input", updateUnsavedStatus);
   form?.addEventListener("change", updateUnsavedStatus);
 
-  // 后台使用整页导航：原生离开确认同时覆盖返回列表、刷新和关闭，不再维护第二套路由守卫。
   window.addEventListener("beforeunload", event => {
     if (!hasUnsavedChanges()) return;
     event.preventDefault();
-    // returnValue 虽已弃用，但旧版浏览器仍靠它显示离开提醒，保留这条兼容写法。
     event.returnValue = "";
   });
 
   savedSnapshot = JSON.stringify(collectForm());
 
-  if (!cfg.isNew) {
+  if (cfg.isNew) {
+    checkLocalDraft(0);
+  } else {
     void loadExisting();
   }
 </script>
