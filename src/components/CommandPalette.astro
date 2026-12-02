@@ -1,0 +1,767 @@
+---
+/**
+ * 全站快捷命令与搜索弹窗（Command Palette）
+ * ============================================================
+ * 自包含模块：只依赖 commandPalette.ts、publicSearch.ts、toast.ts 与 i18n。
+ *
+ * 触发方式：
+ *   · 点击页眉搜索按钮（不按修饰键）
+ *   · 在任意公开页非输入态按 `/`
+ *   · 任意公开页按 `Ctrl+K` / `⌘K`
+ *
+ * 降级策略：
+ *   · 禁用 JS 或中键/Ctrl 点击页眉搜索链接时直接进入 /search/ 独立页
+ *   · 原生 <dialog closedby="any"> + Safari 点击坐标兜底
+ *   · 搜索接口复用 /api/public-search，关键词高亮全程 textContent 零 innerHTML
+ *
+ * 想删掉？
+ *   1. 删掉本文件与 src/utils/commandPalette.ts
+ *   2. 删掉 src/layouts/Layout.astro 里的 import 与 <CommandPalette /> 两行
+ *   3. 移除 Header.astro 中派发 ethergray:open-command-palette 的逻辑
+ * ============================================================
+ */
+import { getRelativeLocaleUrl } from "astro:i18n";
+
+import IconSearch from "@/assets/icons/IconSearch.svg";
+import IconX from "@/assets/icons/IconX.svg";
+import { getAssetPath } from "@/utils/withBase";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+import type { PaletteCommand } from "@/utils/commandPalette";
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+
+const commands: PaletteCommand[] = [
+  {
+    id: "nav-posts",
+    label: t.nav.posts,
+    group: "nav",
+    href: getRelativeLocaleUrl(locale, "posts"),
+    keywords: ["posts", "blog", "articles", "文章", "博客"],
+  },
+  {
+    id: "nav-notes",
+    label: t.nav.notes,
+    group: "nav",
+    href: getRelativeLocaleUrl(locale, "notes"),
+    keywords: ["notes", "fragments", "说说", "碎片", "动态"],
+  },
+  {
+    id: "nav-archives",
+    label: t.nav.archives,
+    group: "nav",
+    href: getRelativeLocaleUrl(locale, "archives"),
+    keywords: ["archives", "timeline", "归档", "时间线"],
+  },
+  {
+    id: "nav-tags",
+    label: t.nav.tags,
+    group: "nav",
+    href: getRelativeLocaleUrl(locale, "tags"),
+    keywords: ["tags", "topics", "标签", "分类"],
+  },
+  {
+    id: "nav-projects",
+    label: t.nav.projects,
+    group: "nav",
+    href: getRelativeLocaleUrl(locale, "projects"),
+    keywords: ["projects", "code", "项目", "作品"],
+  },
+  {
+    id: "nav-friends",
+    label: t.nav.friends,
+    group: "nav",
+    href: getRelativeLocaleUrl(locale, "friends"),
+    keywords: ["friends", "links", "友链", "朋友"],
+  },
+  {
+    id: "nav-about",
+    label: t.nav.about,
+    group: "nav",
+    href: getRelativeLocaleUrl(locale, "profile"),
+    keywords: ["about", "profile", "me", "关于", "我"],
+  },
+  {
+    id: "nav-now",
+    label: t.nav.now,
+    group: "nav",
+    href: getRelativeLocaleUrl(locale, "now"),
+    keywords: ["now", "status", "近况", "最近"],
+  },
+  {
+    id: "nav-rss",
+    label: t.nav.rss,
+    group: "nav",
+    href: getRelativeLocaleUrl(locale, "rss"),
+    keywords: ["rss", "atom", "feed", "订阅"],
+  },
+  {
+    id: "nav-home",
+    label: t.nav.home,
+    group: "nav",
+    href: getRelativeLocaleUrl(locale, ""),
+    keywords: ["home", "index", "首页"],
+  },
+  ...(config.features.lightAndDarkMode
+    ? [
+        {
+          id: "action-theme",
+          label: t.command.actionToggleTheme,
+          group: "action" as const,
+          action: "toggle-theme" as const,
+          keywords: ["theme", "dark", "light", "主题", "深色", "浅色", "夜间"],
+        },
+      ]
+    : []),
+];
+
+const searchPageHref = getRelativeLocaleUrl(locale, "search");
+---
+
+<dialog
+  id="command-palette"
+  class="ux-dialog command-palette"
+  aria-labelledby="command-palette-title"
+  data-endpoint={getAssetPath("api/public-search")}
+  data-locale={locale}
+  data-search-url={searchPageHref}
+  {...{ closedby: "any" }}
+>
+  <div class="command-palette__panel">
+    <h2 id="command-palette-title" class="sr-only">{t.command.title}</h2>
+
+    <div class="command-palette__header">
+      <IconSearch
+        class="text-base-content-muted size-4 shrink-0"
+        aria-hidden="true"
+      />
+      <input
+        id="command-input"
+        type="text"
+        inputmode="search"
+        enterkeyhint="go"
+        autocomplete="off"
+        spellcheck="false"
+        maxlength="100"
+        role="combobox"
+        aria-expanded="true"
+        aria-autocomplete="list"
+        aria-controls="command-listbox"
+        placeholder={t.command.placeholder}
+        class="command-palette__input"
+      />
+      <button
+        type="button"
+        id="command-close"
+        class="command-palette__close"
+        aria-label={t.command.hintClose}
+      >
+        <IconX class="size-4" aria-hidden="true" />
+      </button>
+    </div>
+
+    <div id="command-status" role="status" aria-live="polite" class="sr-only">
+    </div>
+
+    <div id="command-listbox" role="listbox" class="command-palette__body">
+    </div>
+
+    <div class="command-palette__footer">
+      <div class="hidden items-center gap-3 text-xs sm:flex">
+        <span class="inline-flex items-center gap-1">
+          <kbd class="command-kbd">↑</kbd><kbd class="command-kbd">↓</kbd>
+          {t.command.hintNavigate}
+        </span>
+        <span class="inline-flex items-center gap-1">
+          <kbd class="command-kbd">↵</kbd>
+          {t.command.hintSelect}
+        </span>
+        <span class="inline-flex items-center gap-1">
+          <kbd class="command-kbd">Esc</kbd>
+          {t.command.hintClose}
+        </span>
+      </div>
+
+      <a
+        id="command-full-search"
+        href={searchPageHref}
+        class="link link-hover text-primary ms-auto text-xs font-medium"
+      >
+        {t.command.actionFullSearch} →
+      </a>
+    </div>
+  </div>
+</dialog>
+
+<script
+  type="application/json"
+  id="command-palette-data"
+  set:html={JSON.stringify({
+    commands,
+    texts: {
+      groupNavigation: t.command.groupNavigation,
+      groupActions: t.command.groupActions,
+      groupPosts: t.command.groupPosts,
+      searching: t.command.searching,
+      empty: t.command.empty,
+      failed: t.command.failed,
+      themeSwitchedLight: t.command.themeSwitchedLight,
+      themeSwitchedDark: t.command.themeSwitchedDark,
+    },
+  })}
+/>
+
+<style is:global>
+  dialog.command-palette {
+    margin: min(11vh, 6rem) auto auto;
+    padding: 0;
+    width: min(38rem, calc(100vw - 1.5rem));
+    max-width: none;
+    max-height: min(76svh, 36rem);
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+    box-shadow:
+      0 24px 60px rgb(10 12 20 / 0.22),
+      0 4px 14px rgb(10 12 20 / 0.1);
+    overflow: hidden;
+  }
+
+  [data-theme="dark"] dialog.command-palette {
+    background-color: var(--color-base-200);
+    border-color: color-mix(
+      in oklab,
+      var(--color-base-content) 14%,
+      var(--color-base-300)
+    );
+    box-shadow:
+      0 24px 64px rgb(0 0 0 / 0.65),
+      0 4px 16px rgb(0 0 0 / 0.45);
+  }
+
+  .command-palette__panel {
+    display: flex;
+    flex-direction: column;
+    max-height: min(76svh, 36rem);
+  }
+
+  .command-palette__header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--color-base-300);
+  }
+
+  .command-palette__input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-base-content);
+    font-size: 1rem;
+    line-height: 1.5;
+    outline: none;
+  }
+
+  .command-palette__input::placeholder {
+    color: var(--text-faint);
+  }
+
+  .command-palette__close {
+    display: grid;
+    place-items: center;
+    min-width: 2rem;
+    min-height: 2rem;
+    border-radius: var(--radius-selector);
+    color: var(--text-muted);
+    transition:
+      color 0.15s ease,
+      background-color 0.15s ease;
+  }
+
+  .command-palette__close:hover {
+    color: var(--color-base-content);
+    background-color: var(--color-base-200);
+  }
+
+  .command-palette__body {
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.5rem;
+  }
+
+  .command-group-title {
+    padding: 0.5rem 0.625rem 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-faint);
+  }
+
+  .command-item {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    gap: 0.125rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: var(--radius-selector);
+    text-align: start;
+    color: var(--color-base-content);
+    transition:
+      background-color 0.12s ease,
+      color 0.12s ease;
+  }
+
+  .command-item[aria-selected="true"],
+  .command-item:hover {
+    background-color: color-mix(
+      in oklab,
+      var(--color-primary) 12%,
+      transparent
+    );
+    color: var(--color-primary);
+  }
+
+  .command-item__title {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .command-item__desc {
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    color: var(--text-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .command-empty {
+    padding: 2rem 1rem;
+    text-align: center;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+  }
+
+  .command-palette__footer {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.625rem 1rem;
+    border-top: 1px solid var(--color-base-300);
+    background-color: var(--color-base-200);
+    color: var(--text-muted);
+  }
+
+  .command-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.375rem;
+    padding: 0.0625rem 0.3125rem;
+    border-radius: 0.25rem;
+    border: 1px solid var(--color-base-300);
+    background-color: var(--color-base-100);
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1.4;
+    color: var(--text-faint);
+  }
+
+  .command-highlight {
+    border-radius: 0.2rem;
+    background: color-mix(in oklab, var(--color-primary) 20%, transparent);
+    color: inherit;
+    padding-inline: 0.12em;
+  }
+</style>
+
+<script>
+  import { navigate } from "astro:transitions/client";
+  import {
+    filterPaletteCommands,
+    stepActiveIndex,
+    type PaletteCommand,
+  } from "@/utils/commandPalette";
+  import {
+    MAX_SEARCH_QUERY_LENGTH,
+    splitHighlightSegments,
+    type PublicSearchResult,
+  } from "@/utils/publicSearch";
+  import { showToast } from "@/utils/toast";
+
+  declare global {
+    interface Window {
+      __openCommandPalette?: () => void;
+    }
+  }
+
+  type RenderableEntry =
+    | {
+        id: string;
+        group: "posts";
+        title: string;
+        description: string;
+        href: string;
+      }
+    | {
+        id: string;
+        group: "nav" | "action";
+        title: string;
+        href?: string;
+        action?: "toggle-theme";
+      };
+
+  let searchController: AbortController | undefined;
+  let searchTimer: number | undefined;
+
+  function appendHighlighted(
+    parent: HTMLElement,
+    text: string,
+    query: string
+  ): void {
+    for (const seg of splitHighlightSegments(text, query)) {
+      if (seg.match) {
+        const mark = document.createElement("mark");
+        mark.className = "command-highlight";
+        mark.textContent = seg.text;
+        parent.append(mark);
+      } else {
+        parent.append(document.createTextNode(seg.text));
+      }
+    }
+  }
+
+  function initCommandPalette(): void {
+    const dialog = document.getElementById(
+      "command-palette"
+    ) as HTMLDialogElement | null;
+    const input = document.getElementById(
+      "command-input"
+    ) as HTMLInputElement | null;
+    const listbox = document.getElementById("command-listbox");
+    const statusEl = document.getElementById("command-status");
+    const closeBtn = document.getElementById("command-close");
+    const fullSearchLink = document.getElementById(
+      "command-full-search"
+    ) as HTMLAnchorElement | null;
+    const payloadEl = document.getElementById("command-palette-data");
+
+    if (
+      !dialog ||
+      !input ||
+      !listbox ||
+      !statusEl ||
+      !closeBtn ||
+      !fullSearchLink ||
+      !payloadEl
+    ) {
+      return;
+    }
+
+    if (dialog.dataset.initialized === "true") return;
+    dialog.dataset.initialized = "true";
+
+    const payload = JSON.parse(payloadEl.textContent ?? "{}") as {
+      commands: PaletteCommand[];
+      texts: Record<string, string>;
+    };
+    const allCommands = payload.commands ?? [];
+    const texts = payload.texts ?? {};
+    const searchBaseUrl = dialog.dataset.searchUrl ?? "/search/";
+    const endpointBase = dialog.dataset.endpoint ?? "/api/public-search";
+    const locale = dialog.dataset.locale ?? "zh";
+
+    let entries: RenderableEntry[] = [];
+    let activeIndex = -1;
+    let searchState: "idle" | "loading" | "error" = "idle";
+    let postResults: PublicSearchResult[] = [];
+    let generation = 0;
+
+    function syncFullSearchHref(query: string): void {
+      const target = new URL(searchBaseUrl, location.origin);
+      const trimmed = query.trim();
+      if (trimmed) target.searchParams.set("q", trimmed);
+      else target.searchParams.delete("q");
+      fullSearchLink!.href = target.pathname + target.search;
+    }
+
+    function setActive(index: number): void {
+      activeIndex = index;
+      const buttons = listbox!.querySelectorAll<HTMLElement>("[role='option']");
+      buttons.forEach((el, idx) => {
+        const selected = idx === activeIndex;
+        el.setAttribute("aria-selected", selected ? "true" : "false");
+        if (selected) {
+          input!.setAttribute("aria-activedescendant", el.id);
+          el.scrollIntoView({ block: "nearest" });
+        }
+      });
+      if (activeIndex < 0) {
+        input!.removeAttribute("aria-activedescendant");
+      }
+    }
+
+    function executeEntry(entry: RenderableEntry): void {
+      dialog!.close();
+      if (entry.group !== "posts" && entry.action === "toggle-theme") {
+        const themeBtn = document.getElementById("theme-btn");
+        themeBtn?.click();
+        const isDark = document.documentElement.dataset.theme === "dark";
+        showToast(
+          isDark
+            ? (texts.themeSwitchedDark ?? "")
+            : (texts.themeSwitchedLight ?? ""),
+          { tone: "info" }
+        );
+        return;
+      }
+      if (entry.href) {
+        const target = new URL(entry.href, location.origin);
+        if (target.origin !== location.origin) return;
+        try {
+          void navigate(target.pathname + target.search + target.hash);
+        } catch {
+          location.href = target.href;
+        }
+      }
+    }
+
+    function renderList(): void {
+      const query = input!.value.trim();
+      const matchedCommands = filterPaletteCommands(allCommands, query);
+
+      const postEntries: RenderableEntry[] = query
+        ? postResults.map((post, idx) => ({
+            id: `cmd-post-${idx}`,
+            group: "posts",
+            title: post.title,
+            description: post.description,
+            href: post.url,
+          }))
+        : [];
+      const navEntries: RenderableEntry[] = matchedCommands
+        .filter(c => c.group === "nav")
+        .map(c => ({
+          id: `cmd-${c.id}`,
+          group: "nav",
+          title: c.label,
+          href: c.href,
+        }));
+      const actionEntries: RenderableEntry[] = matchedCommands
+        .filter(c => c.group === "action")
+        .map(c => ({
+          id: `cmd-${c.id}`,
+          group: "action",
+          title: c.label,
+          action: c.action,
+        }));
+
+      entries = [...postEntries, ...navEntries, ...actionEntries];
+      listbox!.replaceChildren();
+
+      const appendGroup = (title: string, groupItems: RenderableEntry[]) => {
+        if (groupItems.length === 0) return;
+        const heading = document.createElement("div");
+        heading.className = "command-group-title";
+        heading.textContent = title;
+        listbox!.append(heading);
+
+        for (const item of groupItems) {
+          const itemIndex = entries.indexOf(item);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.id = item.id;
+          btn.role = "option";
+          btn.className = "command-item";
+          btn.setAttribute("aria-selected", "false");
+
+          const titleEl = document.createElement("span");
+          titleEl.className = "command-item__title";
+          appendHighlighted(titleEl, item.title, query);
+          btn.append(titleEl);
+
+          if (item.group === "posts" && item.description) {
+            const descEl = document.createElement("span");
+            descEl.className = "command-item__desc";
+            appendHighlighted(descEl, item.description, query);
+            btn.append(descEl);
+          }
+
+          btn.addEventListener("mouseenter", () => setActive(itemIndex));
+          btn.addEventListener("click", () => executeEntry(item));
+          listbox!.append(btn);
+        }
+      };
+
+      if (query && searchState === "loading" && postEntries.length === 0) {
+        const loading = document.createElement("div");
+        loading.className = "command-empty";
+        loading.textContent = texts.searching ?? "";
+        listbox!.append(loading);
+      } else if (query && searchState === "error" && postEntries.length === 0) {
+        const err = document.createElement("div");
+        err.className = "command-empty";
+        err.textContent = texts.failed ?? "";
+        listbox!.append(err);
+      }
+
+      appendGroup(texts.groupPosts ?? "Posts", postEntries);
+      appendGroup(texts.groupNavigation ?? "Navigation", navEntries);
+      appendGroup(texts.groupActions ?? "Actions", actionEntries);
+
+      if (
+        entries.length === 0 &&
+        searchState !== "loading" &&
+        searchState !== "error"
+      ) {
+        const empty = document.createElement("div");
+        empty.className = "command-empty";
+        empty.textContent = texts.empty ?? "";
+        listbox!.append(empty);
+        statusEl!.textContent = texts.empty ?? "";
+      }
+
+      setActive(entries.length > 0 ? 0 : -1);
+    }
+
+    async function fetchPosts(query: string): Promise<void> {
+      const current = ++generation;
+      searchController?.abort();
+      searchController = new AbortController();
+
+      if (!query || query.length > MAX_SEARCH_QUERY_LENGTH) {
+        postResults = [];
+        searchState = "idle";
+        renderList();
+        return;
+      }
+
+      searchState = "loading";
+      statusEl!.textContent = texts.searching ?? "";
+      renderList();
+
+      try {
+        const url = new URL(endpointBase, location.origin);
+        url.searchParams.set("q", query);
+        url.searchParams.set("lang", locale);
+        const res = await fetch(url, {
+          signal: AbortSignal.any([
+            searchController.signal,
+            AbortSignal.timeout(8_000),
+          ]),
+        });
+        if (!res.ok) throw new Error("PALETTE_SEARCH_FAILED");
+        const data = (await res.json()) as { results?: PublicSearchResult[] };
+        if (current !== generation || !dialog!.isConnected) return;
+        postResults = (data.results ?? []).slice(0, 6);
+        searchState = "idle";
+        renderList();
+      } catch (error) {
+        if (
+          current !== generation ||
+          !dialog!.isConnected ||
+          (error instanceof DOMException && error.name === "AbortError")
+        ) {
+          return;
+        }
+        postResults = [];
+        searchState = "error";
+        statusEl!.textContent = texts.failed ?? "";
+        renderList();
+      }
+    }
+
+    function openPalette(): void {
+      if (dialog!.open) {
+        dialog!.close();
+        return;
+      }
+      input!.value = "";
+      postResults = [];
+      searchState = "idle";
+      syncFullSearchHref("");
+      renderList();
+      dialog!.showModal();
+      input!.focus();
+    }
+
+    window.__openCommandPalette = openPalette;
+
+    closeBtn.addEventListener("click", () => dialog.close());
+
+    fullSearchLink.addEventListener("click", () => {
+      if (dialog.open) dialog.close();
+    });
+
+    // Safari 尚未支持 <dialog closedby="any">，点击遮罩坐标兜底。
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      dialog.addEventListener("click", event => {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const inside =
+          rect.top <= event.clientY &&
+          event.clientY <= rect.top + rect.height &&
+          rect.left <= event.clientX &&
+          event.clientX <= rect.left + rect.width;
+        if (!inside) dialog.close();
+      });
+    }
+
+    dialog.addEventListener("close", () => {
+      window.clearTimeout(searchTimer);
+      searchController?.abort();
+    });
+
+    input.addEventListener("input", () => {
+      const value = input.value;
+      syncFullSearchHref(value);
+      window.clearTimeout(searchTimer);
+      const trimmed = value.trim();
+      if (!trimmed) {
+        postResults = [];
+        searchState = "idle";
+        renderList();
+        return;
+      }
+      renderList();
+      searchTimer = window.setTimeout(() => {
+        void fetchPosts(trimmed);
+      }, 250);
+    });
+
+    input.addEventListener("keydown", event => {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setActive(stepActiveIndex(activeIndex, 1, entries.length));
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setActive(stepActiveIndex(activeIndex, -1, entries.length));
+      } else if (
+        event.key === "Enter" &&
+        activeIndex >= 0 &&
+        entries[activeIndex]
+      ) {
+        event.preventDefault();
+        executeEntry(entries[activeIndex]!);
+      }
+    });
+  }
+
+  document.addEventListener("astro:before-swap", () => {
+    window.clearTimeout(searchTimer);
+    searchController?.abort();
+    const dialog = document.getElementById(
+      "command-palette"
+    ) as HTMLDialogElement | null;
+    if (dialog?.open) dialog.close();
+  });
+
+  document.addEventListener("astro:page-load", initCommandPalette);
+  initCommandPalette();
+</script>

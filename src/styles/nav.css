@@ -802,6 +802,22 @@ body:has(#hero) #site-header[data-scrolled="false"] .theme-switch {
   }
 }
 
+/* 移动端右侧抽屉轻量滑入与滚动隔离 */
+@media (prefers-reduced-motion: no-preference) {
+  .nav-drawer .nav-drawer__box {
+    transform: translateX(1.5rem);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .nav-drawer[open] .nav-drawer__box {
+    transform: translateX(0);
+
+    @starting-style {
+      transform: translateX(1.5rem);
+    }
+  }
+}
+
 /**
  * 减少动态效果。
  * 只关过渡动画，不影响玻璃和开关的位置表达。
@@ -815,7 +831,8 @@ body:has(#hero) #site-header[data-scrolled="false"] .theme-switch {
   .nav-more__caret,
   .theme-switch,
   .theme-switch::after,
-  .theme-switch__icon {
+  .theme-switch__icon,
+  .nav-drawer .nav-drawer__box {
     transition: none;
   }
 }

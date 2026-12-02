@@ -255,7 +255,7 @@ const searchHref = getRelativeLocaleUrl(locale, "search");
               <a
                 href={searchHref}
                 class="nav-search"
-                aria-keyshortcuts="/"
+                aria-keyshortcuts="/ Control+k Meta+k"
                 title={t.a11y.searchPlaceholder}
               >
                 <IconSearch class="size-4 shrink-0" />
@@ -264,9 +264,8 @@ const searchHref = getRelativeLocaleUrl(locale, "search");
 
                 {/*
                   kbd 里那个「/」是**快捷键提示**，不是装饰。
-                  对应的 keydown 处理在下面那段脚本里 ——
-                  只画一个键帽却不让它生效，是骗人的。
-                  窄屏下它会被 CSS 隐藏（见 nav.css 的 64rem 断点）。
+                  按 `/` 或 `Ctrl/Cmd + K`（以及常规点击本入口）会就地唤起全站快捷命令与搜索弹窗；
+                  禁用 JS、中键或按住修饰键点击仍会正常打开 /search/ 独立页。
                 */}
                 <kbd>/</kbd>
               </a>
@@ -297,6 +296,7 @@ const searchHref = getRelativeLocaleUrl(locale, "search");
             class="nav-icon-btn nav-mobile-only"
             aria-label={t.a11y.openMenu}
             aria-controls="mobile-menu"
+            aria-expanded="false"
             data-mobile-menu-open
           >
             <IconMenuDeep class="size-5" />
@@ -308,9 +308,9 @@ const searchHref = getRelativeLocaleUrl(locale, "search");
 </header>
 
 <!-- Mobile navigation -->
-<dialog id="mobile-menu" class="modal md:hidden">
+<dialog id="mobile-menu" class="modal nav-drawer md:hidden">
   <div
-    class="modal-box absolute inset-y-0 inset-e-0 m-0 flex w-80 max-w-[85vw] flex-col rounded-none p-0"
+    class="modal-box nav-drawer__box absolute inset-y-0 inset-e-0 m-0 flex w-80 max-w-[85vw] flex-col rounded-none p-0"
   >
     <!-- Drawer header -->
     <div
@@ -330,7 +330,10 @@ const searchHref = getRelativeLocaleUrl(locale, "search");
     </div>
 
     <!-- Navigation -->
-    <nav class="flex-1 overflow-y-auto p-4" aria-label={t.a11y.mobileNav}>
+    <nav
+      class="flex-1 overflow-y-auto overscroll-contain p-4"
+      aria-label={t.a11y.mobileNav}
+    >
       <ul class="menu w-full gap-1">
         {
           navItems.map(item => (
@@ -389,6 +392,8 @@ const searchHref = getRelativeLocaleUrl(locale, "search");
 </dialog>
 
 <script>
+  import { navigate } from "astro:transitions/client";
+
   /**
    * 跨页面切换保持的全局回调（见文件末尾 initHeaderScrollState 的说明）。
    * 声明在这里是因为 TS 不知道我们往 window 上挂了东西。
@@ -396,6 +401,7 @@ const searchHref = getRelativeLocaleUrl(locale, "search");
   declare global {
     interface Window {
       __navScrollSync?: () => void;
+      __openCommandPalette?: () => void;
     }
   }
 
@@ -412,12 +418,20 @@ const searchHref = getRelativeLocaleUrl(locale, "search");
 
     if (!dialog || !openButton) return;
 
+    if (!dialog.dataset.expandedBound) {
+      dialog.dataset.expandedBound = "true";
+      dialog.addEventListener("close", () => {
+        openButton.setAttribute("aria-expanded", "false");
+      });
+    }
+
     if (!openButton.dataset.initialized) {
       openButton.dataset.initialized = "true";
 
       openButton.addEventListener("click", () => {
         if (!dialog.open) {
           dialog.showModal();
+          openButton.setAttribute("aria-expanded", "true");
         }
       });
     }
@@ -450,55 +464,137 @@ const searchHref = getRelativeLocaleUrl(locale, "search");
   });
 
   /**
-   * 搜索快捷键：按 `/` 跳到搜索页。
-   *
-   * 【为什么真的要让这个键生效】
-   * 页眉里画了一个写着「/」的键帽（kbd）。按下去没反应的话，
-   * 那个提示就是在骗人 —— 要么别画，要么让它工作。
-   *
-   * 【几条必须排除的情况，少一条都会让人抓狂】
-   *   · 正在输入框里打字（后台的编辑器、搜索页自己的输入框）
-   *   · 按了修饰键（Ctrl+/ 是别的功能，不该被抢）
-   *   · 移动端抽屉正开着
-   *
-   * 判断输入框用 tagName + isContentEditable，**两个都要** ——
-   * 富文本编辑器是 contenteditable，不是 input/textarea。
+   * 桌面端「更多」下拉菜单：补齐点外部收起、按 Esc 收起并归还焦点、点链接收起。
+   * 原生 <details> 不会自动处理外部点击和 Esc，导致点开后必须再回去点一次。
+   */
+  function closeMoreDropdown(restoreFocus = false) {
+    const more = document.querySelector<HTMLDetailsElement>("details.nav-more");
+    if (!more?.open) return;
+    more.open = false;
+    if (restoreFocus) {
+      more.querySelector<HTMLElement>("summary")?.focus();
+    }
+  }
+
+  function initMoreDropdown() {
+    const more = document.querySelector<HTMLDetailsElement>("details.nav-more");
+    if (more && !more.dataset.linkBound) {
+      more.dataset.linkBound = "true";
+      more.querySelectorAll("a").forEach(link => {
+        link.addEventListener("click", () => {
+          more.open = false;
+        });
+      });
+    }
+
+    if (document.documentElement.dataset.moreDropdownBound === "true") return;
+    document.documentElement.dataset.moreDropdownBound = "true";
+
+    document.addEventListener("click", event => {
+      const current =
+        document.querySelector<HTMLDetailsElement>("details.nav-more");
+      if (!current?.open) return;
+      if (event.target instanceof Node && !current.contains(event.target)) {
+        current.open = false;
+      }
+    });
+
+    document.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      const current =
+        document.querySelector<HTMLDetailsElement>("details.nav-more");
+      if (!current?.open) return;
+      event.preventDefault();
+      closeMoreDropdown(true);
+    });
+  }
+
+  document.addEventListener("astro:before-swap", () =>
+    closeMoreDropdown(false)
+  );
+  document.addEventListener("astro:page-load", initMoreDropdown);
+  initMoreDropdown();
+
+  /**
+   * 搜索入口与快捷键（`/`、`Ctrl/Cmd + K`）。
+   * 常规点击页眉搜索按钮或按快捷键会就地唤起全站快捷命令与搜索弹窗；
+   * 中键、按住修饰键点击或弹窗不存在时，平滑或原生跳到 /search/ 独立页。
    */
   function initSearchShortcut() {
+    const navSearch = document.querySelector<HTMLAnchorElement>(".nav-search");
+    if (navSearch && !navSearch.dataset.paletteBound) {
+      navSearch.dataset.paletteBound = "true";
+      navSearch.addEventListener("click", event => {
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        ) {
+          return;
+        }
+        if (typeof window.__openCommandPalette === "function") {
+          event.preventDefault();
+          closeMoreDropdown(false);
+          window.__openCommandPalette();
+        }
+      });
+    }
+
     if (document.documentElement.dataset.searchKeyBound === "true") {
       return;
     }
 
-    if (!document.querySelector(".nav-search")) return;
+    if (!navSearch) return;
 
     document.documentElement.dataset.searchKeyBound = "true";
 
     document.addEventListener("keydown", event => {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) {
-        return;
+      const isCmdK =
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        event.key.toLowerCase() === "k";
+      const isSlash =
+        event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey;
+
+      if (!isCmdK && !isSlash) return;
+
+      // 移动端抽屉或其他非命令面板模态框开着时不抢键
+      if (document.querySelector("#mobile-menu[open]")) return;
+      const openModal = document.querySelector<HTMLDialogElement>(
+        "dialog:modal:not(#command-palette)"
+      );
+      if (openModal) return;
+
+      if (isSlash) {
+        const target = event.target as HTMLElement | null;
+        if (
+          target &&
+          (target.isContentEditable ||
+            /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+        ) {
+          return;
+        }
       }
 
-      const target = event.target as HTMLElement | null;
-
-      if (
-        target &&
-        (target.isContentEditable ||
-          /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
-      ) {
-        return;
-      }
-
-      // 移动端抽屉开着的时候不抢键
-      if (document.querySelector("#mobile-menu[open]")) {
+      if (typeof window.__openCommandPalette === "function") {
+        event.preventDefault();
+        closeMoreDropdown(false);
+        window.__openCommandPalette();
         return;
       }
 
       const link = document.querySelector<HTMLAnchorElement>(".nav-search");
-
       if (!link) return;
 
       event.preventDefault();
-      window.location.href = link.href;
+      try {
+        void navigate(link.pathname + link.search);
+      } catch {
+        window.location.href = link.href;
+      }
     });
   }
 

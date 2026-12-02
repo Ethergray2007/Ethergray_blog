@@ -15,9 +15,10 @@ import Header from "@/components/Header.astro";
 import Breadcrumb from "@/components/Breadcrumb.astro";
 import Main from "@/components/Main.astro";
 import Footer from "@/components/Footer.astro";
-import { searchPublicPosts } from "@/lib/publicPosts";
+import { listPublicPosts, searchPublicPosts } from "@/lib/publicPosts";
 import { logPublicReadError } from "@/lib/publicCache";
 import { getPostUrl } from "@/utils/getPostPaths";
+import { getTagsWithCount } from "@/utils/getUniqueTags";
 import { getAssetPath } from "@/utils/withBase";
 import {
   parseSearchQuery,
@@ -38,6 +39,7 @@ if (config.features.search === false && notFoundUrl)
 
 const { query, error } = parseSearchQuery(Astro.url.searchParams.get("q"));
 let results: PublicSearchResult[] = [];
+let popularTags: ReturnType<typeof getTagsWithCount> = [];
 let message = t.pages.searchPrompt;
 // 搜索 URL 含关键词，每次都查公开数据，不把旧结果缓存成文章发布后的搜索快照。
 Astro.response.headers.set("Cache-Control", "no-store");
@@ -57,6 +59,13 @@ if (error) {
     Astro.response.status = 503;
     message = t.pages.searchFailed;
   }
+}
+
+try {
+  popularTags = getTagsWithCount(await listPublicPosts()).slice(0, 8);
+} catch {
+  // 热门标签仅作空态引导，查询失败时静默省略，不影响主搜索功能。
+  popularTags = [];
 }
 ---
 
@@ -115,6 +124,28 @@ if (error) {
       >
         {message}
       </p>
+      {
+        popularTags.length > 0 && (
+          <div
+            id="search-popular-tags"
+            class="mt-4 flex flex-wrap items-center gap-2"
+            hidden={Boolean(query)}
+          >
+            <span class="text-base-content-faint me-1 text-xs font-semibold">
+              {t.pages.searchPopularTags}
+            </span>
+            {popularTags.map(({ tagName }) => (
+              <button
+                type="button"
+                data-search-tag={tagName}
+                class="btn btn-ghost btn-xs border-base-300 bg-base-100 hover:border-primary/50 hover:text-primary min-h-8 rounded-full border px-3 text-xs font-medium"
+              >
+                #{tagName}
+              </button>
+            ))}
+          </div>
+        )
+      }
       <ul id="search-results" class="mt-3 space-y-3">
         {
           results.map(result => (
@@ -197,9 +228,19 @@ if (error) {
     const button = root.querySelector<HTMLButtonElement>("#search-submit");
     const status = root.querySelector<HTMLElement>("#search-status");
     const list = root.querySelector<HTMLUListElement>("#search-results");
+    const popularWrap = root.querySelector<HTMLElement>("#search-popular-tags");
     if (!form || !input || !button || !status || !list) return;
     root.dataset.initialized = "true";
     let generation = 0;
+
+    // 仅在桌面精细指针且空输入时自动聚焦，移动端避免一进页面就顶起软键盘。
+    if (!input.value.trim() && window.matchMedia("(pointer: fine)").matches) {
+      input.focus({ preventScroll: true });
+    }
+
+    const syncPopularVisibility = (hasQuery: boolean) => {
+      if (popularWrap) popularWrap.hidden = hasQuery;
+    };
 
     const showResults = (results: PublicSearchResult[], query: string) => {
       list.replaceChildren();
@@ -245,11 +286,14 @@ if (error) {
 
       if (!query || query.length > MAX_SEARCH_QUERY_LENGTH) {
         showResults([], "");
+        syncPopularVisibility(Boolean(query));
         status.textContent = query
           ? (root.dataset.tooLong ?? "")
           : (root.dataset.prompt ?? "");
         return;
       }
+
+      syncPopularVisibility(true);
 
       button.disabled = true;
       root.setAttribute("aria-busy", "true");
@@ -308,6 +352,19 @@ if (error) {
         void runSearch(input.value);
       }, 300);
     });
+
+    root
+      .querySelectorAll<HTMLButtonElement>("[data-search-tag]")
+      .forEach(tagBtn => {
+        tagBtn.addEventListener("click", () => {
+          const keyword = tagBtn.dataset.searchTag ?? "";
+          if (!keyword) return;
+          input.value = keyword;
+          window.clearTimeout(debounceTimer);
+          void runSearch(keyword);
+          input.focus({ preventScroll: true });
+        });
+      });
   }
 
   document.addEventListener("astro:before-swap", () => {
