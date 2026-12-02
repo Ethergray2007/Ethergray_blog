@@ -75,6 +75,8 @@ const t = useTranslations(locale);
 </div>
 
 <script>
+  import { showToast } from "@/utils/toast";
+
   type MetricsData = {
     views: number;
     likes: number;
@@ -198,16 +200,24 @@ const t = useTranslations(locale);
             liked: Boolean(data.liked),
           };
           render();
+          const notice = state.liked
+            ? (root.dataset.likedNotice ?? "")
+            : (root.dataset.unlikedNotice ?? "");
           if (statusEl) {
-            statusEl.textContent = state.liked
-              ? (root.dataset.likedNotice ?? "")
-              : (root.dataset.unlikedNotice ?? "");
+            statusEl.textContent = notice;
+          }
+          if (notice) {
+            showToast(notice, { tone: state.liked ? "success" : "info" });
           }
         } catch {
           state = prev;
           render();
+          const failMsg = root.dataset.likeFailed ?? "";
           if (statusEl) {
-            statusEl.textContent = root.dataset.likeFailed ?? "";
+            statusEl.textContent = failMsg;
+          }
+          if (failMsg) {
+            showToast(failMsg, { tone: "error" });
           }
         } finally {
           busy = false;

@@ -12,6 +12,7 @@ import PostLayout from "@/layouts/PostLayout.astro";
 import "@/styles/katex.css";
 
 import Header from "@/components/Header.astro";
+import Breadcrumb from "@/components/Breadcrumb.astro";
 import Footer from "@/components/Footer.astro";
 import Datetime from "@/components/Datetime.astro";
 import Tag from "@/components/Tag.astro";
@@ -117,6 +118,13 @@ const ogImage = ogImageUrl
 >
   <Header />
 
+  {
+    /* 顶部阅读进度细线：优先走纯 CSS Scroll-Driven Animation，降级为 rAF scaleX，零重排 */
+  }
+  <div id="reading-progress" class="reading-progress" aria-hidden="true">
+    <div id="reading-progress-bar" class="reading-progress__bar"></div>
+  </div>
+
   <main
     id="main-content"
     class:list={[
@@ -127,6 +135,8 @@ const ogImage = ogImageUrl
     ]}
   >
     <div class="article-main min-w-0">
+      <Breadcrumb articleMode />
+
       <!-- 标题直接落在页面上，正文独立成纸面，避免每一段信息都像一张卡片。 -->
       <header
         class="article-heading border-base-300 mb-7 border-b pb-8 sm:mb-9 sm:pb-10"
@@ -267,13 +277,15 @@ const ogImage = ogImageUrl
     {
       hasToc && (
         <div class="article-toc-aside hidden xl:block">
-          <div class="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pe-2">
+          <div class="article-toc-scroll sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto overscroll-contain pe-2">
             <TableOfContents {headings} variant="sidebar" />
           </div>
         </div>
       )
     }
   </main>
+
+  {hasToc && <TableOfContents {headings} variant="drawer" />}
 
   <Footer />
 </PostLayout>
@@ -284,6 +296,53 @@ const ogImage = ogImageUrl
 </style>
 
 <style>
+  .reading-progress {
+    position: fixed;
+    inset-block-start: 0;
+    inset-inline: 0;
+    z-index: 50;
+    height: 2.5px;
+    pointer-events: none;
+  }
+
+  .reading-progress__bar {
+    width: 100%;
+    height: 100%;
+    transform-origin: 0 50%;
+    transform: scaleX(0);
+    background-image: linear-gradient(
+      90deg,
+      var(--color-primary),
+      var(--color-secondary)
+    );
+  }
+
+  /* 优先使用纯 CSS Scroll-Driven Animation（合成层零主线程开销），
+     animation-timeline 必须写在 animation 简写之后，避免被简写重置。 */
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: scroll()) {
+      @keyframes article-reading-progress {
+        from {
+          transform: scaleX(0);
+        }
+        to {
+          transform: scaleX(1);
+        }
+      }
+
+      .reading-progress__bar {
+        animation: article-reading-progress auto linear;
+        animation-timeline: scroll(root block);
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .reading-progress {
+      display: none;
+    }
+  }
+
   .article-heading h1 {
     overflow-wrap: anywhere;
     text-wrap: balance;
@@ -353,7 +412,7 @@ const ogImage = ogImageUrl
 <script is:inline data-astro-rerun>
   /*
    * ============================
-   * Scroll progress
+   * Scroll progress（不支持 animation-timeline: scroll() 时的合成层降级）
    * ============================
    */
 
@@ -361,57 +420,44 @@ const ogImage = ogImageUrl
     window.__articleProgressCleanup();
   }
 
-  function createProgressBar() {
-    const existingProgress = document.getElementById("scroll-progress");
+  function setupScrollProgress() {
+    const bar = document.getElementById("reading-progress-bar");
+    if (!bar) return;
 
-    if (existingProgress) {
-      existingProgress.remove();
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (reducedMotion) return;
+
+    // 现代浏览器已由 CSS animation-timeline: scroll(root block) 接管，无需挂 scroll 监听。
+    if (window.CSS?.supports?.("animation-timeline", "scroll()")) {
+      window.__articleProgressCleanup = undefined;
+      return;
     }
 
-    const progressContainer = document.createElement("div");
-
-    progressContainer.id = "scroll-progress";
-
-    progressContainer.className = "fixed top-0 z-50 h-1 w-full bg-base-100";
-
-    const progressBar = document.createElement("div");
-
-    progressBar.id = "myBar";
-
-    progressBar.className = "h-1 w-0 bg-primary";
-
-    progressContainer.appendChild(progressBar);
-
-    document.body.appendChild(progressContainer);
-  }
-
-  function setupScrollProgress() {
-    createProgressBar();
+    let ticking = false;
 
     function update() {
-      const winScroll = window.scrollY;
-
+      ticking = false;
       const height =
         document.documentElement.scrollHeight -
         document.documentElement.clientHeight;
-
-      const scrolled = height > 0 ? (winScroll / height) * 100 : 0;
-
-      const myBar = document.getElementById("myBar");
-
-      if (myBar) {
-        myBar.style.width = `${Math.min(100, Math.max(0, scrolled))}%`;
-      }
+      const ratio =
+        height > 0 ? Math.min(1, Math.max(0, window.scrollY / height)) : 0;
+      bar.style.transform = `scaleX(${ratio})`;
     }
 
-    window.addEventListener("scroll", update, { passive: true });
+    function onScroll() {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(update);
+    }
 
+    window.addEventListener("scroll", onScroll, { passive: true });
     update();
 
     window.__articleProgressCleanup = function () {
-      window.removeEventListener("scroll", update);
-
-      document.getElementById("scroll-progress")?.remove();
+      window.removeEventListener("scroll", onScroll);
     };
   }
 

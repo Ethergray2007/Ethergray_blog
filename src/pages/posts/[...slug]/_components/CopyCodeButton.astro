@@ -1,42 +1,31 @@
 ---
 /**
- * 代码块一键复制
+ * 代码块语言顶栏与一键复制
  * ============================================================
- * 自包含模块：没有任何参数，放进页面就会自动给所有代码块加复制按钮。
+ * 自包含模块：依赖 src/utils/codeLanguage.ts、clipboard.ts 与 toast.ts。
  *
- * 为什么按钮是"浏览器里挂上去的"？
- *   代码块是 Markdown 在**构建时**渲染成 HTML 的，
- *   服务端并不知道有几个代码块、每个在哪。
- *   所以这个组件的 script 在浏览器里跑，找到所有代码块再挂按钮。
- *   这就是"服务端渲染"和"客户端脚本"配合的典型例子。
+ * 【为什么升级成轻量顶栏，而不是悬浮在代码右上角】
+ * 旧版把复制按钮绝对定位在代码块右上角，首行代码较长时容易被按钮盖住，
+ * 也没有展示语言名称。改为低干扰顶栏后：
+ *   · 左侧展示 Shiki 标注的语言名（例如 TypeScript / Bash / SQL）
+ *   · 右侧固定放置复制按钮，桌面与触屏都永不遮挡正文代码
+ *   · 复制时同步切换按钮图标与状态并弹出全站轻量 Toast，且不禁用按钮
  *
- * ⚠️ 在 .astro 文件里提到标签名或行内代码时，不要写出对应的符号。
- *
- *   这个文件的注释曾经因此报过两次 PARSE_ERROR：
- *     1. 写出带尖括号的 script 标签名 → 编译器把它当成真正的
- *        script 标签开头，后面的中文被当成 JavaScript 解析
- *     2. 写出反引号 → 编译器把它当成模板字符串的开头，
- *        一路"未终止"，整个组件解析失败
- *
- *   用文字描述（"script 标签""反引号"）就不会有问题。
+ * ⚠️ 仍仅匹配 pre.astro-code，绝不往 Mermaid 的 pre.mermaid 里插任何子节点
+ *    （原因见 AGENTS.md「Mermaid 图表」一节）。
  *
  * 想删掉这个功能？
- *   1. 删掉这个文件
+ *   1. 删掉本文件与 src/utils/codeLanguage.ts
  *   2. 删掉文章页里的 CopyCodeButton 那一行
  * ============================================================
  */
 ---
 
-<!-- 不渲染任何可见的东西，只负责挂脚本 -->
 <script>
-  /**
-   * 拿到代码块的纯文本内容。
-   *
-   * 为什么用 querySelectorAll("code") 再拼接，而不是直接读 innerText？
-   *   因为 Shiki 会把代码拆成很多 <span> 来做语法高亮。
-   *   用 textContent 可以稳定拿到"不含标签"的原文，
-   *   而且每行是一个 <span class="line">，按行拼接能保住换行符。
-   */
+  import { formatCodeLanguage } from "@/utils/codeLanguage";
+  import { copyTextToClipboard } from "@/utils/clipboard";
+  import { showToast } from "@/utils/toast";
+
   function getCodeText(codeBlock: HTMLElement): string {
     const lines = codeBlock.querySelectorAll(".line");
 
@@ -49,56 +38,7 @@
       .join("\n");
   }
 
-  /**
-   * 复制文本到剪贴板。
-   *
-   * navigator.clipboard 只在 https 或 localhost 下可用，
-   * 所以保留一个降级方案（用隐藏的 textarea + execCommand）。
-   */
-  async function copyText(text: string): Promise<boolean> {
-    if (navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-        return true;
-      } catch {
-        // 用户拒绝授权或非安全上下文，走下面的降级方案
-      }
-    }
-
-    try {
-      const textarea = document.createElement("textarea");
-      textarea.value = text;
-      // 放到屏幕外，避免页面滚动
-      textarea.style.position = "fixed";
-      textarea.style.opacity = "0";
-      document.body.append(textarea);
-      textarea.select();
-      // execCommand 已被标记为过时，但它是非安全上下文下唯一可行的兜底方案。
-      // 窄化类型保留兼容调用；原生方法必须绑定 document，否则会报 Illegal invocation。
-      const execCommand = (
-        document as unknown as {
-          execCommand?: (command: string) => boolean;
-        }
-      ).execCommand;
-      const ok = execCommand ? execCommand.call(document, "copy") : false;
-      textarea.remove();
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * 按钮上的四段文案来自文章页的 data-* 属性。
-   *
-   * 【为什么不直接写在下面】
-   * 这个 script 是在浏览器里跑的，读不到服务端渲染时用的 t 对象。
-   * 写死中文的话，英文站点会半中半英 —— 所以由文章页用 t.post.*
-   * 渲染进 data-copy-*，这里再去读。
-   * （标题锚点用的是同一套办法：data-heading-link-label）
-   */
   function getLabels() {
-    // 文章页一定会给这四条，见 posts/[...slug]/index.astro 里的 article 标签
     const el = document.getElementById("article");
 
     return {
@@ -109,40 +49,22 @@
     };
   }
 
+  const COPY_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
+  const CHECK_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>';
+
   function initCopyButtons() {
     const labels = getLabels();
-
-    /**
-     * 只处理围栏代码块。Astro 给它们加了 .astro-code 类，
-     * 行内代码（用反引号括起来的那种）没有这个类，不会被误加按钮。
-     *
-     * ⚠️ 上面这句原本写的是带反引号的「行内代码」，结果这个 script
-     *   里的注释被当成模板字符串的开头，把后面的代码全吞了，
-     *   整个组件报 PARSE_ERROR。
-     *   在 script 标签内的注释里不要使用反引号。
-     */
     const blocks = document.querySelectorAll<HTMLElement>("pre.astro-code");
 
     blocks.forEach(block => {
-      // 防止重复挂载（View Transitions 来回切换时会重新执行）
       if (block.dataset.copyReady === "true") {
         return;
       }
 
       block.dataset.copyReady = "true";
 
-      /*
-       * 为什么要在代码块外面再包一层？
-       *
-       * 代码块自己有 overflow-x: auto（长行要能横向滚）。
-       * 按钮如果直接挂在它里面，"右边缘"指的是**内容**的右边缘，
-       * 横向滚动时按钮会跟着滚走 —— 实测滚动 426px，按钮从左下
-       * 飘到代码文字上面去。
-       *
-       * 包一层之后，外层不滚动，按钮相对外层定位，就永远待在
-       * 右上角。外层没有任何自己的样式，margin 会正常合并，
-       * 所以段落间距和包之前完全一样。
-       */
       let holder = block.parentElement;
 
       if (!holder?.classList.contains("code-block")) {
@@ -152,108 +74,147 @@
         holder.append(block);
       }
 
+      const bar = document.createElement("div");
+      bar.className = "code-block__bar";
+
+      const langLabel = formatCodeLanguage(block.dataset.language);
+      const langSpan = document.createElement("span");
+      langSpan.className = "code-block__lang";
+      langSpan.textContent = langLabel;
+      langSpan.setAttribute("translate", "no");
+
       const button = document.createElement("button");
       button.type = "button";
       button.className = "code-copy-btn";
-      button.textContent = labels.copy;
-      // 读屏软件靠这个知道按钮是干什么的
-      button.setAttribute("aria-label", labels.copyCode);
+      button.setAttribute(
+        "aria-label",
+        langLabel ? `${labels.copyCode} (${langLabel})` : labels.copyCode
+      );
+
+      const iconWrap = document.createElement("span");
+      iconWrap.className = "code-copy-btn__icon";
+      iconWrap.innerHTML = COPY_ICON;
+
+      const textSpan = document.createElement("span");
+      textSpan.textContent = labels.copy;
+
+      button.append(iconWrap, textSpan);
+
+      let resetTimer: number | undefined;
 
       button.addEventListener("click", async () => {
-        const ok = await copyText(getCodeText(block));
+        const ok = await copyTextToClipboard(getCodeText(block));
 
-        button.textContent = ok ? labels.copied : labels.failed;
+        textSpan.textContent = ok ? labels.copied : labels.failed;
+        iconWrap.innerHTML = ok ? CHECK_ICON : COPY_ICON;
         button.dataset.state = ok ? "done" : "error";
+        showToast(ok ? labels.copied : labels.failed, {
+          tone: ok ? "success" : "error",
+        });
 
-        // 1.5 秒后恢复，避免按钮一直停在"已复制"
-        window.setTimeout(() => {
-          button.textContent = labels.copy;
+        window.clearTimeout(resetTimer);
+        resetTimer = window.setTimeout(() => {
+          textSpan.textContent = labels.copy;
+          iconWrap.innerHTML = COPY_ICON;
           delete button.dataset.state;
-        }, 1500);
+        }, 1800);
       });
 
-      holder.append(button);
+      bar.append(langSpan, button);
+      holder.prepend(bar);
     });
   }
 
-  // 首次加载
   initCopyButtons();
-
-  // View Transitions 切换页面后重新挂载
   document.addEventListener("astro:page-load", initCopyButtons);
 </script>
 
-<!--
-  ⚠️ 这里必须写 is:global，不能是普通的 scoped 样式。
-
-  普通 <style> 会被 Astro 加上 data-astro-cid-xxx 属性选择器，
-  而那个属性只加在**组件模板里写出来的元素**上。
-  这个组件的模板是空的，代码块来自 Markdown、按钮来自下面的脚本，
-  两者都没有那个属性 —— 于是整段样式一条都匹配不上。
-
-  踩过的坑：产物里**根本没有** .code-copy-btn 这条规则（不是"被覆盖"，
-  是被整段丢掉）。表现是复制按钮变成一个没样式的原生按钮，
-  挤在代码内容末尾、被 overflow-x 裁掉一半，只看得见一个「复」字。
-  dev 和 build 都一样，因为作用域是编译期决定的。
-
-  写 is:global 之后选择器保持原样。pre.astro-code 和 .code-copy-btn
-  都只出现在文章页，不会污染别处。
-  （src/pages/search.astro 里的 #pagefind-search 出于同样原因是 is:global）
--->
 <style is:global>
-  /*
-   * 外层容器。它自己不产生任何视觉，只负责"不滚动"，
-   * 这样按钮的右边缘才是屏幕上的右边缘（见上面脚本里的注释）。
-   */
   .code-block {
-    position: relative;
-  }
-
-  .code-copy-btn {
-    position: absolute;
-    top: 0.5rem;
-    right: 0.5rem;
-
-    padding: 0.25rem 0.625rem;
+    margin-block: 1.5rem;
     border: 1px solid var(--color-base-300);
-    border-radius: 0.375rem;
-
-    background: var(--color-base-100);
-    color: var(--color-base-content);
-    font-size: 0.75rem;
-    line-height: 1.5;
-
-    cursor: pointer;
-    /* 平时半透明，鼠标移到代码块或按钮获得焦点时才完全显示 */
-    opacity: 0.45;
-    transition:
-      opacity 150ms ease,
-      background-color 150ms ease;
-  }
-
-  .code-block:hover .code-copy-btn,
-  .code-copy-btn:focus-visible {
-    opacity: 1;
-  }
-
-  .code-copy-btn:hover {
+    border-radius: 0.75rem;
+    overflow: hidden;
     background: var(--color-base-200);
   }
 
+  .code-block__bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 2.375rem;
+    padding: 0.25rem 0.5rem 0.25rem 0.875rem;
+    border-bottom: 1px solid var(--color-base-300);
+    background: var(--color-base-200);
+  }
+
+  .code-block__lang {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text-faint);
+    user-select: none;
+  }
+
+  .code-block > pre.astro-code {
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+  }
+
+  .code-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.75rem;
+    padding: 0.1875rem 0.625rem;
+    border: 1px solid transparent;
+    border-radius: 0.375rem;
+
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.4;
+
+    cursor: pointer;
+    transition:
+      color 150ms ease,
+      background-color 150ms ease,
+      border-color 150ms ease;
+  }
+
+  .code-copy-btn__icon {
+    display: inline-flex;
+    width: 0.875rem;
+    height: 0.875rem;
+    flex-shrink: 0;
+  }
+
+  .code-copy-btn__icon svg {
+    width: 100%;
+    height: 100%;
+  }
+
+  .code-copy-btn:hover {
+    color: var(--color-base-content);
+    background: var(--color-base-100);
+    border-color: var(--color-base-300);
+  }
+
   .code-copy-btn[data-state="done"] {
-    color: var(--color-success, #16a34a);
-    opacity: 1;
+    color: var(--color-success);
   }
 
   .code-copy-btn[data-state="error"] {
-    color: var(--color-error, #dc2626);
-    opacity: 1;
+    color: var(--color-error);
   }
 
-  /* 触屏设备没有 hover，直接常显，否则用户根本发现不了 */
-  @media (hover: none) {
+  @media (prefers-reduced-motion: reduce) {
     .code-copy-btn {
-      opacity: 1;
+      transition: none;
     }
   }
 </style>

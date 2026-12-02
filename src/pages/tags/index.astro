@@ -5,13 +5,8 @@ export const prerender = false;
 /**
  * 标签页 /tags
  * ============================================================
- * 显示全站所有标签，按"文章数量从多到少"排序，并标出每个标签有几篇文章。
- *
- * 为什么要显示数量和排序：
- *   只列一堆标签词，读者不知道哪个值得点、哪个点进去只有一篇文章。
- *   加上数量之后，一眼就能看出这个博客主要在写什么。
- *
- * 数据来源：src/utils/getUniqueTags.ts 里的 getTagsWithCount()
+ * 显示全站所有标签，按文章数降序排列，并支持客户端零延迟筛选。
+ * 统计口径文案全部走 src/i18n/。
  * ============================================================
  */
 
@@ -23,7 +18,7 @@ import Footer from "@/components/Footer.astro";
 import Tag from "@/components/Tag.astro";
 
 import { getTagsWithCount } from "@/utils/getUniqueTags";
-import { useTranslations } from "@/i18n";
+import { tplStr, useTranslations } from "@/i18n";
 import config from "@/config";
 
 let posts: Awaited<ReturnType<typeof listPublicPosts>>;
@@ -35,21 +30,14 @@ try {
 setPublicCache(Astro.response.headers);
 
 const tags = getTagsWithCount(posts);
-
-/**
- * 一共覆盖了多少个"文章-标签"关系。
- *
- * 这一项和 tags.length 不是一回事：
- *   tags.length        有多少个不同的标签
- *   taggedPostCount    这些标签加起来标记了多少次
- *
- * 注意它也不是"文章数" —— 一篇文章有 3 个标签就会被算 3 次。
- * 所以下面那句文案写的是"标签引用"，不写"文章"。
- */
 const taggedPostCount = tags.reduce((sum, tag) => sum + tag.count, 0);
 
 const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
+const statsLine = tplStr(t.pages.tagsStats, {
+  tags: tags.length,
+  refs: taggedPostCount,
+});
 ---
 
 <Layout title={`${t.pages.tagsTitle} | ${config.site.title}`}>
@@ -60,23 +48,61 @@ const t = useTranslations(locale);
   <Main pageTitle={t.pages.tagsTitle} pageDesc={t.pages.tagsDesc}>
     {
       tags.length > 0 ? (
-        <section aria-labelledby="tags-list-title">
+        <section
+          id="tags-directory"
+          aria-labelledby="tags-list-title"
+          data-total={tags.length}
+          data-count-tpl={t.pages.tagsFilterCount}
+        >
           <h2 id="tags-list-title" class="sr-only">
             {t.pages.tagsTitle}
           </h2>
 
+          {/* 即时客户端标签筛选：标签数量增长后依然一秒定位 */}
+          <div class="mb-4 flex flex-wrap items-center gap-2">
+            <label for="tags-filter-input" class="sr-only">
+              {t.pages.tagsFilterPlaceholder}
+            </label>
+            <input
+              id="tags-filter-input"
+              type="search"
+              autocomplete="off"
+              placeholder={t.pages.tagsFilterPlaceholder}
+              class="input input-bordered input-sm w-full text-base sm:w-72 sm:text-sm"
+            />
+            <button
+              id="tags-filter-clear"
+              type="button"
+              class="btn btn-ghost btn-sm"
+              hidden
+            >
+              {t.pages.tagsFilterClear}
+            </button>
+            <span
+              id="tags-filter-status"
+              role="status"
+              aria-live="polite"
+              class="text-base-content-muted text-xs tabular-nums"
+            />
+          </div>
+
           <div class="border-base-300 bg-base-100/90 rounded-[1.5rem] border p-4 shadow-[0_16px_40px_rgba(15,23,42,0.04)] sm:p-6">
-            <ul class="flex flex-wrap gap-2.5 sm:gap-3">
+            <ul id="tags-cloud" class="flex flex-wrap gap-2.5 sm:gap-3">
               {tags.map(({ tag, tagName, count }) => (
                 <Tag {tag} {tagName} {count} size="lg" />
               ))}
             </ul>
+            <p
+              id="tags-filter-empty"
+              class="text-base-content-muted py-4 text-center text-sm"
+              hidden
+            >
+              {t.pages.tagsFilterEmpty}
+            </p>
           </div>
 
-          {/* 说明统计口径，数字按文章数排序 */}
-          <p class="text-base-content-faint mt-4 text-sm tracking-wide">
-            {tags.length} 个标签 · 共 {taggedPostCount} 次标签引用 ·
-            按文章数排序
+          <p class="text-base-content-faint mt-4 text-sm tracking-wide tabular-nums">
+            {statsLine}
           </p>
         </section>
       ) : (
@@ -89,3 +115,58 @@ const t = useTranslations(locale);
 
   <Footer />
 </Layout>
+
+<script>
+  function initTagsFilter() {
+    const root = document.getElementById("tags-directory");
+    const input = document.getElementById(
+      "tags-filter-input"
+    ) as HTMLInputElement | null;
+    const clearBtn = document.getElementById(
+      "tags-filter-clear"
+    ) as HTMLButtonElement | null;
+    const statusEl = document.getElementById("tags-filter-status");
+    const emptyEl = document.getElementById("tags-filter-empty");
+    const cloud = document.getElementById("tags-cloud");
+
+    if (!root || !input || !clearBtn || !statusEl || !emptyEl || !cloud) return;
+    if (root.dataset.initialized === "true") return;
+    root.dataset.initialized = "true";
+
+    const items = Array.from(cloud.children).filter(
+      (node): node is HTMLLIElement => node instanceof HTMLLIElement
+    );
+    const total = Number(root.dataset.total ?? items.length);
+    const countTpl = root.dataset.countTpl ?? "{{n}} / {{total}}";
+
+    const applyFilter = () => {
+      const keyword = input.value.trim().toLowerCase();
+      let matched = 0;
+
+      for (const item of items) {
+        const text = (item.textContent ?? "").toLowerCase();
+        const visible = !keyword || text.includes(keyword);
+        item.hidden = !visible;
+        if (visible) matched++;
+      }
+
+      clearBtn.hidden = !keyword;
+      emptyEl.hidden = matched > 0;
+      statusEl.textContent = keyword
+        ? countTpl
+            .replace("{{n}}", String(matched))
+            .replace("{{total}}", String(total))
+        : "";
+    };
+
+    input.addEventListener("input", applyFilter);
+    clearBtn.addEventListener("click", () => {
+      input.value = "";
+      applyFilter();
+      input.focus();
+    });
+  }
+
+  document.addEventListener("astro:page-load", initTagsFilter);
+  initTagsFilter();
+</script>

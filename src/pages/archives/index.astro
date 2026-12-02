@@ -9,9 +9,10 @@ import Header from "@/components/Header.astro";
 import Breadcrumb from "@/components/Breadcrumb.astro";
 import Main from "@/components/Main.astro";
 import Footer from "@/components/Footer.astro";
-import Card from "@/components/Card.astro";
 
 import { postFilter } from "@/utils/postFilter";
+import { getPostUrl } from "@/utils/getPostPaths";
+import { slugifyStr } from "@/utils/slugify";
 import {
   getPostsByGroupCondition,
   getTopTagsInGroup,
@@ -21,9 +22,7 @@ import config from "@/config";
 
 const locale = Astro.currentLocale ?? config.site.lang;
 
-// Redirect to 404 page if `showArchives` config is false
 const notFoundUrl = getRelativeLocaleUrl(locale, "404");
-
 if (!config.features.showArchives && notFoundUrl) {
   return Astro.rewrite(notFoundUrl);
 }
@@ -44,35 +43,32 @@ const monthFormatter = new Intl.DateTimeFormat(locale, {
   timeZone: config.site.timezone,
 });
 
-// 构建机的本地时区不一定是站点时区；跨年或跨月时必须与文章日期保持一致。
-// 固定公历和数字格式，只把年份、月份用作分组键，显示名仍交给当前语言。
 const archiveDateFormatter = new Intl.DateTimeFormat("en-US", {
   timeZone: config.site.timezone,
   calendar: "gregory",
   numberingSystem: "latn",
   year: "numeric",
   month: "numeric",
+  day: "2-digit",
 });
 
-function getArchiveDatePart(date: Date, part: "year" | "month") {
-  return Number(
-    archiveDateFormatter.formatToParts(date).find(value => value.type === part)
-      ?.value
-  );
+function getArchiveDateParts(date: Date) {
+  const parts = archiveDateFormatter.formatToParts(date);
+  const pick = (type: string) => parts.find(p => p.type === type)?.value ?? "";
+  return {
+    year: Number(pick("year")),
+    month: Number(pick("month")),
+    shortDate: `${pick("month").padStart(2, "0")}-${pick("day")}`,
+  };
 }
 
 const postsByYear = Object.entries(
-  getPostsByGroupCondition(filteredPosts, post =>
-    getArchiveDatePart(post.data.pubDatetime, "year")
+  getPostsByGroupCondition(
+    filteredPosts,
+    post => getArchiveDateParts(post.data.pubDatetime).year
   )
 ).sort(([yearA], [yearB]) => Number(yearB) - Number(yearA));
 
-/**
- * 每年的标签小结。
- *
- * 只算一次而不是放在模板的循环里算 ——
- * 模板里对同一个年份可能渲染多次，重复统计是浪费。
- */
 const topTagsByYear = new Map(
   postsByYear.map(([year, yearGroup]) => [year, getTopTagsInGroup(yearGroup)])
 );
@@ -84,171 +80,191 @@ const topTagsByYear = new Map(
   <Breadcrumb />
 
   <Main pageTitle={t.pages.archivesTitle} pageDesc={t.pages.archivesDesc}>
-    <div class="space-y-12">
-      {
-        postsByYear.map(([year, yearGroup]) => {
-          const postsByMonth = Object.entries(
-            getPostsByGroupCondition(yearGroup, post =>
-              getArchiveDatePart(post.data.pubDatetime, "month")
-            )
-          ).sort(([monthA], [monthB]) => Number(monthB) - Number(monthA));
-
-          return (
-            <section aria-labelledby={`archive-year-${year}`}>
-              {/* Year header */}
-              <div class="mb-6 flex flex-wrap items-center gap-3">
-                {/*
-                  这是**年份**（2026），不是区块标题 ——
-                  所以不用 section-heading：那个是给「最近文章」这类
-                  有语义名称的分区标题用的。年份是个数字标识，
-                  比区块标题更大一号才压得住下面整条时间轴。
-                */}
-                <h2
-                  id={`archive-year-${year}`}
-                  class="text-3xl font-black tracking-tight sm:text-4xl"
+    {
+      postsByYear.length === 0 ? (
+        <div class="alert alert-soft">
+          <span>{t.a11y.postsEmpty}</span>
+        </div>
+      ) : (
+        <div class="space-y-10">
+          {/* 顶部年份快跳：文章跨越多个年份时一步直达，无需长滚 */}
+          {postsByYear.length > 1 && (
+            <nav
+              aria-label={t.pages.archivesJumpTo}
+              class="flex flex-wrap items-center gap-2"
+            >
+              <span class="text-base-content-faint me-1 text-xs font-semibold">
+                {t.pages.archivesJumpTo}
+              </span>
+              {postsByYear.map(([year, yearGroup]) => (
+                <a
+                  href={`#archive-year-${year}`}
+                  class="btn btn-sm btn-ghost border-base-300 bg-base-100 hover:border-primary/50 hover:text-primary rounded-full border font-mono tabular-nums"
                 >
-                  {year}
-                </h2>
-
-                <span class="badge badge-neutral badge-sm">
-                  {yearGroup.length}
-                </span>
-
-                {/* 这一年的标签小结：让读者一眼看出主题分布 */}
-                {(topTagsByYear.get(year) ?? []).length > 0 && (
-                  <span class="text-base-content-faint flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                    {(topTagsByYear.get(year) ?? []).map(({ tag, tagName }) => (
-                      <a
-                        href={getRelativeLocaleUrl(locale, `tags/${tag}/`)}
-                        class="link link-hover"
-                      >
-                        #{tagName}
-                      </a>
-                    ))}
+                  <span>{year}</span>
+                  <span class="text-base-content-faint text-xs">
+                    {yearGroup.length}
                   </span>
-                )}
-              </div>
+                </a>
+              ))}
+            </nav>
+          )}
 
-              {/* Timeline */}
-              <ul class="timeline timeline-vertical archive-timeline max-md:timeline-compact">
-                {postsByMonth.map(([, monthGroup], monthIndex) => {
-                  const sortedMonthPosts = [...monthGroup].sort(
-                    (a, b) =>
-                      new Date(b.data.pubDatetime).getTime() -
-                      new Date(a.data.pubDatetime).getTime()
-                  );
+          <div class="space-y-12">
+            {postsByYear.map(([year, yearGroup]) => {
+              const postsByMonth = Object.entries(
+                getPostsByGroupCondition(
+                  yearGroup,
+                  post => getArchiveDateParts(post.data.pubDatetime).month
+                )
+              ).sort(([monthA], [monthB]) => Number(monthB) - Number(monthA));
 
-                  // 用该组真实文章生成月份名，避免人造本地午夜跨时区后落入上个月。
-                  const monthName = monthFormatter.format(
-                    monthGroup[0].data.pubDatetime
-                  );
+              return (
+                <section aria-labelledby={`archive-year-${year}`}>
+                  <div class="mb-6 flex flex-wrap items-center gap-3">
+                    <h2
+                      id={`archive-year-${year}`}
+                      class="font-mono text-3xl font-black tracking-tight tabular-nums sm:text-4xl"
+                    >
+                      {year}
+                    </h2>
 
-                  return (
-                    <li>
-                      {/* Timeline point */}
-                      <div class="timeline-middle">
-                        <div class="bg-primary ring-base-100 size-3 rounded-full ring-4" />
-                      </div>
+                    <span class="badge badge-neutral badge-sm tabular-nums">
+                      {yearGroup.length}
+                    </span>
 
-                      {/* Month */}
-                      <div class="timeline-end mb-8 w-full max-w-none md:mb-10 md:w-[calc(100%-2rem)]">
-                        <div class="mb-4 flex items-center gap-2">
-                          <h3 class="text-lg font-bold sm:text-xl">
-                            {monthName}
-                          </h3>
+                    {(topTagsByYear.get(year) ?? []).length > 0 && (
+                      <span class="text-base-content-faint flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                        {(topTagsByYear.get(year) ?? []).map(
+                          ({ tag, tagName }) => (
+                            <a
+                              href={getRelativeLocaleUrl(
+                                locale,
+                                `tags/${tag}/`
+                              )}
+                              class="link link-hover"
+                            >
+                              #{tagName}
+                            </a>
+                          )
+                        )}
+                      </span>
+                    )}
+                  </div>
 
-                          <span class="badge badge-ghost badge-sm">
-                            {monthGroup.length}
-                          </span>
-                        </div>
+                  <ul class="timeline timeline-vertical archive-timeline max-md:timeline-compact">
+                    {postsByMonth.map(([, monthGroup], monthIndex) => {
+                      const sortedMonthPosts = [...monthGroup].sort(
+                        (a, b) =>
+                          new Date(b.data.pubDatetime).getTime() -
+                          new Date(a.data.pubDatetime).getTime()
+                      );
 
-                        <ul class="space-y-4 sm:space-y-5">
-                          {sortedMonthPosts.map(data => (
-                            <Card {...data} />
-                          ))}
-                        </ul>
-                      </div>
+                      const monthName = monthFormatter.format(
+                        monthGroup[0].data.pubDatetime
+                      );
 
-                      {/* Timeline line */}
-                      {monthIndex < postsByMonth.length - 1 && (
-                        <hr class="bg-base-300" />
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          );
-        })
-      }
-    </div>
+                      return (
+                        <li>
+                          <div class="timeline-middle">
+                            <div class="bg-primary ring-base-100 size-3 rounded-full ring-4" />
+                          </div>
+
+                          <div class="timeline-end mb-8 w-full max-w-none md:mb-10 md:w-[calc(100%-2rem)]">
+                            <div class="mb-3 flex items-center gap-2">
+                              <h3 class="text-lg font-bold sm:text-xl">
+                                {monthName}
+                              </h3>
+
+                              <span class="badge badge-ghost badge-sm tabular-nums">
+                                {monthGroup.length}
+                              </span>
+                            </div>
+
+                            {/* 紧凑时间线行：与 /posts 的大卡片列表形成互补，一屏即可纵览多月脉络 */}
+                            <ul class="border-base-300 bg-base-100 divide-base-300 rounded-box divide-y border">
+                              {sortedMonthPosts.map(post => {
+                                const { shortDate } = getArchiveDateParts(
+                                  post.data.pubDatetime
+                                );
+                                return (
+                                  <li class="px-4 py-3 sm:px-5 sm:py-3.5">
+                                    <div class="flex flex-col gap-1.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                                      <div class="flex min-w-0 items-baseline gap-3">
+                                        <time
+                                          datetime={post.data.pubDatetime.toISOString()}
+                                          class="text-base-content-faint shrink-0 font-mono text-xs tabular-nums"
+                                        >
+                                          {shortDate}
+                                        </time>
+                                        <a
+                                          href={getPostUrl(post.id, locale)}
+                                          class="text-base-content hover:text-primary min-w-0 leading-snug font-semibold wrap-anywhere transition-colors motion-reduce:transition-none"
+                                        >
+                                          {post.data.title}
+                                        </a>
+                                      </div>
+
+                                      {post.data.tags.length > 0 && (
+                                        <div class="flex shrink-0 flex-wrap items-center gap-1.5 ps-11 sm:ps-0">
+                                          {post.data.tags
+                                            .slice(0, 3)
+                                            .map(tag => (
+                                              <a
+                                                href={getRelativeLocaleUrl(
+                                                  locale,
+                                                  `tags/${slugifyStr(tag)}/`
+                                                )}
+                                                class="badge badge-ghost badge-xs hover:badge-primary transition-colors motion-reduce:transition-none"
+                                              >
+                                                #{tag}
+                                              </a>
+                                            ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+
+                          {monthIndex < postsByMonth.length - 1 && (
+                            <hr class="bg-base-300" />
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      )
+    }
   </Main>
 
   <Footer />
 </Layout>
 
-<!--
-  时间轴：让圆点对齐「月份标题」，而不是整条的中点。
-
-  【daisyUI 默认是怎么摆的】
-  每条 li 是个三行网格，行高来自 CSS 变量：
-
-      grid-template-rows: var(--timeline-row-start, minmax(0,1fr)) auto var(--timeline-row-end, minmax(0,1fr))
-      .timeline-vertical > li        { --timeline-row-start: minmax(0,1fr); --timeline-row-end: minmax(0,1fr) }
-      .timeline-vertical .timeline-end { grid-area: 1/3/4/4; place-self: center flex-start }
-
-  也就是：圆点占中间那行，内容**跨三行并垂直居中**。
-
-  【后果（实测，不是看着不对劲）】
-  圆点落在整条 li 的垂直中点上 —— 比「九月」标题低 132px，
-  看着像贴在卡片中间；而那条 li 高 301px、内容只有 245px，
-  底部还多出 56px 空白。月份越多，这种"错位 + 空白"越明显。
-
-  【这里的做法】
-  本页的标记只有「圆点 + 内容 + 一条连线」三样东西，不需要三行：
-
-      行1 = auto（内容撑开）   行2 = auto（空）   行3 = 0
-      圆点和内容都放进第 1 行、顶部对齐
-      连线跨第 1~2 行，于是正好贯通整条
-
-  选择器都比 daisyUI 的多一个元素或类：它那些规则是
-  `.timeline-vertical .timeline-end`（0,2,0），而这里是
-  `ul.archive-timeline .timeline-end`（0,2,1）。
-  不这么写的话，同权重下谁生效取决于样式表顺序 ——
-  那种"有时候对有时候不对"最难查。
--->
 <style>
   ul.archive-timeline > li {
-    /* 覆盖 daisyUI 设的两个变量：第一行按内容，最后一行不要留空 */
     --timeline-row-start: auto;
     --timeline-row-end: 0;
   }
 
-  /* 圆点：从中间行挪到第一行，并对着月份标题那一行的中线 */
   ul.archive-timeline .timeline-middle {
     grid-area: 1 / 2 / 2 / 3;
     align-self: start;
-    /*
-     * 12px 是为了让圆点（含 ring 视觉高度 20px）的中点落在
-     * 月份标题行（行高 28px）的中线上 —— 实测这样正好对齐。
-     */
     margin-top: 0.75rem;
   }
 
-  /*
-   * 内容：放进第一行、顶部对齐。
-   * 不覆盖的话它会跨三行 + 垂直居中（这就是错位的直接原因）。
-   */
   ul.archive-timeline .timeline-end {
     grid-area: 1 / 3 / 2 / 4;
     place-self: start flex-start;
   }
 
-  /*
-   * 连线：贯穿整条。
-   * daisyUI 默认是 grid-area: 3/2/none —— 只画在第三行，而第三行现在是 0 高，
-   * 不覆盖的话月份之间的竖线会整条消失。
-   */
   ul.archive-timeline > li > hr:last-child {
     grid-area: 1 / 2 / 3 / 3;
   }

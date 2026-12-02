@@ -74,7 +74,7 @@ try {
           <a
             href="/notes"
             class:list={[
-              "btn btn-xs",
+              "btn btn-sm",
               !selectedTag ? "btn-primary" : "btn-outline",
             ]}
             aria-current={!selectedTag ? "page" : undefined}
@@ -85,7 +85,7 @@ try {
             <a
               href={`/notes?tag=${encodeURIComponent(item.tag)}`}
               class:list={[
-                "btn btn-xs",
+                "btn btn-sm",
                 selectedTag === item.tag ? "btn-primary" : "btn-outline",
               ]}
               aria-current={selectedTag === item.tag ? "page" : undefined}
@@ -128,7 +128,7 @@ try {
                   ))}
                 </div>
 
-                <div class="app-prose prose-sm sm:prose-base mt-3 max-w-2xl">
+                <div class="app-prose note-prose prose-sm sm:prose-base mt-3 max-w-2xl">
                   <Fragment set:html={html} />
                 </div>
               </div>
@@ -140,3 +140,49 @@ try {
   </Main>
   <Footer />
 </Layout>
+
+<script>
+  import mediumZoom from "medium-zoom";
+
+  let notesZoom: ReturnType<typeof mediumZoom> | null = null;
+
+  function initNotesZoom() {
+    notesZoom?.detach();
+    notesZoom = null;
+
+    const images = Array.from(
+      document.querySelectorAll<HTMLImageElement>(".note-prose img")
+    ).filter(img => !img.closest("a"));
+
+    if (images.length === 0) return;
+
+    notesZoom = mediumZoom(images, {
+      margin: 24,
+      background: "rgb(0 0 0 / 0.8)",
+    });
+
+    for (const image of images) {
+      image.setAttribute("role", "button");
+      image.setAttribute("tabindex", "0");
+      image.setAttribute("aria-haspopup", "dialog");
+      if (image.dataset.zoomKeyBound === "true") continue;
+      image.dataset.zoomKeyBound = "true";
+      image.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        void notesZoom?.open({ target: image });
+      });
+    }
+
+    document.addEventListener(
+      "astro:before-swap",
+      () => {
+        void notesZoom?.close();
+      },
+      { once: true }
+    );
+  }
+
+  document.addEventListener("astro:page-load", initNotesZoom);
+  initNotesZoom();
+</script>

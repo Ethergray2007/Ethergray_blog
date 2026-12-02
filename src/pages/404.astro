@@ -2,13 +2,29 @@
 import Layout from "@/layouts/Layout.astro";
 import Header from "@/components/Header.astro";
 import Footer from "@/components/Footer.astro";
-import LinkButton from "@/components/LinkButton.astro";
+import Datetime from "@/components/Datetime.astro";
 import { getRelativeLocaleUrl } from "astro:i18n";
+import { listPublicPosts } from "@/lib/publicPosts";
+import { getSortedPosts } from "@/utils/getSortedPosts";
+import { getPostUrl } from "@/utils/getPostPaths";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
 
 const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
+
+/**
+ * 404.html 属于构建期预渲染静态页：尝试拉取最近 3 篇公开文章供救回导流；
+ * 离线或未配置 DATABASE_URL 时静默降级为空，不阻塞构建。
+ */
+let latestPosts: Awaited<ReturnType<typeof listPublicPosts>> = [];
+try {
+  latestPosts = getSortedPosts(await listPublicPosts()).slice(0, 3);
+} catch {
+  latestPosts = [];
+}
+
+const searchHref = getRelativeLocaleUrl(locale, "search");
 ---
 
 <Layout title={`${t.notFound.title} | ${config.site.title}`}>
@@ -16,23 +32,110 @@ const t = useTranslations(locale);
 
   <main
     id="main-content"
-    class="app-layout flex flex-1 items-center justify-center"
+    class="content-shell flex flex-1 flex-col items-center justify-center py-14 sm:py-20"
   >
-    <div class="mb-14 flex flex-col items-center justify-center">
-      <h1 class="text-primary text-9xl font-bold">404</h1>
-
-      <span aria-hidden="true"> ¯\_(ツ)_/¯ </span>
-
-      <p class="mt-4 text-2xl sm:text-3xl">
-        {t.notFound.message}
+    <div class="flex w-full max-w-xl flex-col items-center text-center">
+      <p
+        class="text-primary font-mono text-7xl font-black tracking-tight sm:text-8xl"
+      >
+        404
       </p>
 
-      <LinkButton
-        href={getRelativeLocaleUrl(locale, "")}
-        class="my-6 text-lg underline decoration-dashed underline-offset-8"
-      >
-        {t.notFound.goHome}
-      </LinkButton>
+      <h1 class="text-base-content mt-3 text-2xl font-bold sm:text-3xl">
+        {t.notFound.message}
+      </h1>
+
+      <p class="text-base-content-muted mt-3 max-w-md text-sm leading-7">
+        {t.notFound.searchHint}
+      </p>
+
+      {
+        config.features.search !== false && (
+          <form
+            action={searchHref}
+            method="get"
+            role="search"
+            class="mt-6 flex w-full max-w-md flex-col gap-2.5 sm:flex-row"
+          >
+            <label for="not-found-search" class="sr-only">
+              {t.pages.searchInputLabel}
+            </label>
+            <input
+              id="not-found-search"
+              name="q"
+              type="search"
+              maxlength="100"
+              placeholder={t.pages.searchPlaceholder}
+              class="input input-bordered min-h-11 w-full flex-1 text-base sm:text-sm"
+            />
+            <button type="submit" class="btn btn-primary min-h-11 sm:px-6">
+              {t.pages.searchSubmit}
+            </button>
+          </form>
+        )
+      }
+
+      <div class="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+        <a
+          href={getRelativeLocaleUrl(locale, "")}
+          class="btn btn-outline btn-sm"
+        >
+          {t.notFound.goHome}
+        </a>
+        <a
+          href={getRelativeLocaleUrl(locale, "posts")}
+          class="btn btn-ghost btn-sm"
+        >
+          {t.nav.posts}
+        </a>
+        <a
+          href={getRelativeLocaleUrl(locale, "notes")}
+          class="btn btn-ghost btn-sm"
+        >
+          {t.nav.notes}
+        </a>
+        <a
+          href={getRelativeLocaleUrl(locale, "archives")}
+          class="btn btn-ghost btn-sm"
+        >
+          {t.nav.archives}
+        </a>
+      </div>
+
+      {
+        latestPosts.length > 0 && (
+          <section
+            aria-labelledby="not-found-latest"
+            class="border-base-300 mt-10 w-full border-t pt-8 text-start"
+          >
+            <h2
+              id="not-found-latest"
+              class="text-base-content-muted mb-3 text-xs font-semibold tracking-wider uppercase"
+            >
+              {t.notFound.latestPosts}
+            </h2>
+            <ul class="space-y-2.5">
+              {latestPosts.map(post => (
+                <li>
+                  <a
+                    href={getPostUrl(post.id, locale)}
+                    class="border-base-300 bg-base-100 hover:border-primary/60 hover:bg-base-200/60 rounded-box group flex flex-col gap-1 border px-4 py-3 transition-colors motion-reduce:transition-none sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <span class="text-base-content group-hover:text-primary truncate font-medium transition-colors">
+                      {post.data.title}
+                    </span>
+                    <Datetime
+                      pubDatetime={post.data.pubDatetime}
+                      timezone={config.site.timezone}
+                      size="sm"
+                    />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      }
     </div>
   </main>
 

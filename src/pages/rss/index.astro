@@ -245,79 +245,37 @@ const readerGroups = [
 </Layout>
 
 <script>
+  import { copyTextToClipboard } from "@/utils/clipboard";
+  import { showToast } from "@/utils/toast";
+
   /**
    * 「复制链接」按钮。
-   *
-   * 【为什么要监听 astro:page-load】
-   * 站点开了 View Transitions（Layout.astro 里的 ClientRouter）。
-   * 从别的页面点进 /rss/ 时，浏览器没有重新加载整页，而是换掉了 DOM ——
-   * 按钮是**新**元素，上面没有事件。所以除了首次执行，
-   * 每次页面切换完（astro:page-load）都要重新挂一遍。
-   * Header.astro / CopyCodeButton.astro 用的是同一个套路。
+   * 复用全站 clipboard.ts 与轻量 Toast 反馈；View Transitions 切换后通过 astro:page-load 重挂。
    */
-
-  /**
-   * 复制文本到剪贴板。
-   *
-   * navigator.clipboard 只在 https 或 localhost 下可用，
-   * 所以保留一个降级方案（隐藏的 textarea + execCommand）——
-   * 和 CopyCodeButton.astro 里的那份逻辑一样。
-   */
-  async function copyText(text: string): Promise<boolean> {
-    if (navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-        return true;
-      } catch {
-        // 用户拒绝授权或非安全上下文，落到下面的兜底方案
-      }
-    }
-
-    try {
-      const textarea = document.createElement("textarea");
-      textarea.value = text;
-      // 放到屏幕外，避免页面滚动
-      textarea.style.position = "fixed";
-      textarea.style.opacity = "0";
-      document.body.append(textarea);
-      textarea.select();
-      // execCommand 已被标记为过时，但它是非安全上下文下唯一可行的兜底方案。
-      // 窄化类型保留兼容调用；原生方法必须绑定 document，否则会报 Illegal invocation。
-      const execCommand = (
-        document as unknown as {
-          execCommand?: (command: string) => boolean;
-        }
-      ).execCommand;
-      const ok = execCommand ? execCommand.call(document, "copy") : false;
-      textarea.remove();
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-
   function initFeedCopy() {
     const button =
       document.querySelector<HTMLButtonElement>("[data-copy-feed]");
 
-    // 已经挂过就跳过（页面切回来时 astro:page-load 会再触发一次）
     if (!button || button.dataset.copyReady === "true") {
       return;
     }
 
     button.dataset.copyReady = "true";
+    let resetTimer: number | undefined;
 
     button.addEventListener("click", async () => {
-      const ok = await copyText(button.dataset.url ?? "");
-
-      button.textContent = ok
+      const ok = await copyTextToClipboard(button.dataset.url ?? "");
+      const feedback = ok
         ? (button.dataset.copied ?? "")
         : (button.dataset.failed ?? "");
 
-      // 1.5 秒后恢复，避免按钮一直停在「已复制」
-      window.setTimeout(() => {
+      button.textContent = feedback;
+      showToast(feedback, { tone: ok ? "success" : "error" });
+
+      window.clearTimeout(resetTimer);
+      resetTimer = window.setTimeout(() => {
         button.textContent = button.dataset.label ?? "";
-      }, 1500);
+      }, 1800);
     });
   }
 

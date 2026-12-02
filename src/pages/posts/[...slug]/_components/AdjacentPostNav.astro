@@ -20,33 +20,46 @@ const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 ---
 
-<div class="my-8 grid grid-cols-1 gap-6 sm:grid-cols-2">
-  {
-    prevPost && (
-      <a
-        href={getPostUrl(prevPost.id, locale)}
-        class="flex w-full gap-1 hover:opacity-75"
-      >
-        <IconArrowLeft class="inline-block flex-none rtl:rotate-180" />
-        <div>
-          <span>{t.post.previousPost}</span>
-          <div class="text-base-content-muted text-sm">{prevPost.title}</div>
-        </div>
-      </a>
-    )
-  }
-  {
-    nextPost && (
-      <a
-        href={getPostUrl(nextPost.id, locale)}
-        class="flex w-full justify-end gap-1 text-end hover:opacity-75 sm:col-start-2"
-      >
-        <div>
-          <span>{t.post.nextPost}</span>
-          <div class="text-base-content-muted text-sm">{nextPost.title}</div>
-        </div>
-        <IconArrowRight class="inline-block flex-none rtl:rotate-180" />
-      </a>
-    )
-  }
-</div>
+{
+  (prevPost || nextPost) && (
+    <nav
+      aria-label={`${t.post.previousPost} / ${t.post.nextPost}`}
+      class="my-8 grid grid-cols-1 gap-4 sm:grid-cols-2"
+    >
+      {prevPost && (
+        <a
+          href={getPostUrl(prevPost.id, locale)}
+          class="group border-base-300 bg-base-100 hover:border-primary/60 hover:bg-base-200/60 rounded-box flex w-full flex-col gap-1.5 border p-4 transition-colors motion-reduce:transition-none sm:p-5"
+        >
+          <span class="text-base-content-faint inline-flex items-center gap-1.5 text-xs font-medium">
+            <IconArrowLeft
+              class="size-3.5 shrink-0 rtl:rotate-180"
+              aria-hidden="true"
+            />
+            {t.post.previousPost}
+          </span>
+          <span class="text-base-content group-hover:text-primary line-clamp-2 text-base leading-snug font-semibold transition-colors motion-reduce:transition-none">
+            {prevPost.title}
+          </span>
+        </a>
+      )}
+      {nextPost && (
+        <a
+          href={getPostUrl(nextPost.id, locale)}
+          class="group border-base-300 bg-base-100 hover:border-primary/60 hover:bg-base-200/60 rounded-box flex w-full flex-col items-end gap-1.5 border p-4 text-end transition-colors motion-reduce:transition-none sm:col-start-2 sm:p-5"
+        >
+          <span class="text-base-content-faint inline-flex items-center gap-1.5 text-xs font-medium">
+            {t.post.nextPost}
+            <IconArrowRight
+              class="size-3.5 shrink-0 rtl:rotate-180"
+              aria-hidden="true"
+            />
+          </span>
+          <span class="text-base-content group-hover:text-primary line-clamp-2 text-base leading-snug font-semibold transition-colors motion-reduce:transition-none">
+            {nextPost.title}
+          </span>
+        </a>
+      )}
+    </nav>
+  )
+}

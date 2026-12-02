@@ -91,22 +91,8 @@ const items = await Promise.all(
 </div>
 
 <script>
-  function copyFallback(text: string): boolean {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    try {
-      return document.execCommand("copy");
-    } catch {
-      return false;
-    } finally {
-      area.remove();
-    }
-  }
+  import { copyTextToClipboard } from "@/utils/clipboard";
+  import { showToast } from "@/utils/toast";
 
   function initCopyPostLink() {
     const buttons = document.querySelectorAll<HTMLButtonElement>(
@@ -128,19 +114,7 @@ const items = await Promise.all(
           ?.parentElement?.querySelector<HTMLElement>(
             "[data-copy-post-link-status]"
           );
-        const url = window.location.href;
-        let ok = false;
-
-        try {
-          if (navigator.clipboard?.writeText) {
-            await navigator.clipboard.writeText(url);
-            ok = true;
-          } else {
-            ok = copyFallback(url);
-          }
-        } catch {
-          ok = copyFallback(url);
-        }
+        const ok = await copyTextToClipboard(window.location.href);
 
         const feedback = ok
           ? (btn.dataset.copiedLabel ?? "Copied")
@@ -150,6 +124,7 @@ const items = await Promise.all(
         if (textEl && ok) {
           textEl.textContent = btn.dataset.copiedLabel ?? "Copied";
         }
+        showToast(feedback, { tone: ok ? "success" : "error" });
 
         window.clearTimeout(resetTimer);
         resetTimer = window.setTimeout(() => {

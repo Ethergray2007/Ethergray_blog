@@ -1,12 +1,14 @@
 ---
 /**
- * 文章目录（TOC）+ 宽屏吸顶 Scrollspy
+ * 文章目录（TOC）+ 宽屏吸顶 Scrollspy + 窄屏底部抽屉
  * ============================================================
- * 自包含模块：标题列表直接用 Astro 提取的 headings，这里负责渲染与当前章节高亮。
+ * 自包含模块：标题列表直接用 Astro 提取的 headings，负责渲染、
+ * 当前章节高亮与移动端随时呼出。
  *
- * 两种形态：
- *   · variant="inline"   窄屏（< xl）显示在正文上方，保留可折叠 <details open>
- *   · variant="sidebar"  宽屏（≥ xl）固定在正文右侧 position: sticky，随阅读滚动高亮当前小节
+ * 三种形态：
+ *   · variant="inline"   窄屏（< xl）正文上方折叠目录（默认收起，不挤占首屏正文）
+ *   · variant="sidebar"  宽屏（≥ xl）右侧吸顶目录，带左侧主色指示条并自动随阅读滚入视口
+ *   · variant="drawer"   窄屏（< xl）右下角悬浮按钮 + 底部抽屉，长文读到中途随时切章节
  *
  * 想删掉目录功能？
  *   1. 删掉这个文件
@@ -14,13 +16,14 @@
  * ============================================================
  */
 import type { MarkdownHeading } from "astro";
+import IconX from "@/assets/icons/IconX.svg";
 import { useTranslations } from "@/i18n";
 
 type Props = {
   /** 直接传 render(post) 的 headings */
   headings: MarkdownHeading[];
-  /** inline：正文上方折叠目录；sidebar：宽屏右侧吸顶目录 */
-  variant?: "inline" | "sidebar";
+  /** inline：正文上方折叠目录；sidebar：宽屏右侧吸顶目录；drawer：窄屏悬浮按钮与底部抽屉 */
+  variant?: "inline" | "sidebar" | "drawer";
 };
 
 const { headings, variant = "inline" } = Astro.props;
@@ -49,7 +52,8 @@ const visibleHeadings = headings.filter(
                 <a
                   href={`#${heading.slug}`}
                   data-toc-link={heading.slug}
-                  class="toc-link text-base-content-muted hover:text-primary block py-1 leading-snug transition-colors"
+                  data-toc-sidebar-link
+                  class="toc-link toc-link--sidebar text-base-content-muted hover:text-primary relative block py-1 leading-snug transition-colors"
                 >
                   {heading.text}
                 </a>
@@ -58,11 +62,85 @@ const visibleHeadings = headings.filter(
           </ul>
         </nav>
       </aside>
+    ) : variant === "drawer" ? (
+      <div class="xl:hidden">
+        <button
+          type="button"
+          class="toc-fab"
+          aria-label={t.post.openToc}
+          title={t.post.openToc}
+          aria-controls="mobile-toc-drawer"
+          aria-expanded="false"
+          data-toc-drawer-open
+        >
+          <svg
+            viewBox="0 0 24 24"
+            class="size-5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M8 6h13" />
+            <path d="M8 12h13" />
+            <path d="M8 18h13" />
+            <path d="M3 6h.01" />
+            <path d="M3 12h.01" />
+            <path d="M3 18h.01" />
+          </svg>
+        </button>
+
+        <dialog
+          id="mobile-toc-drawer"
+          class="ux-dialog ux-dialog--sheet toc-sheet"
+          aria-labelledby="mobile-toc-title"
+          {...{ closedby: "any" }}
+        >
+          <div class="toc-sheet__panel">
+            <div class="border-base-300 flex items-center justify-between gap-3 border-b px-5 py-3.5">
+              <h2
+                id="mobile-toc-title"
+                class="text-base-content text-base font-bold"
+              >
+                {t.post.toc}
+              </h2>
+              <form method="dialog">
+                <button
+                  type="submit"
+                  class="btn btn-ghost btn-sm btn-circle"
+                  aria-label={t.post.closeToc}
+                >
+                  <IconX class="size-4" aria-hidden="true" />
+                </button>
+              </form>
+            </div>
+
+            <nav
+              class="max-h-[60svh] overflow-y-auto overscroll-contain px-5 py-4"
+              aria-label={t.post.toc}
+            >
+              <ul class="border-base-300 space-y-1 border-s text-sm">
+                {visibleHeadings.map(heading => (
+                  <li class:list={[heading.depth === 3 ? "ps-6" : "ps-3"]}>
+                    <a
+                      href={`#${heading.slug}`}
+                      data-toc-link={heading.slug}
+                      data-toc-drawer-link
+                      class="toc-link toc-link--sidebar text-base-content-strong hover:text-primary relative block py-2 leading-snug transition-colors"
+                    >
+                      {heading.text}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          </div>
+        </dialog>
+      </div>
     ) : (
-      <details
-        open
-        class="card card-border bg-base-100 group mb-6 shadow-sm sm:mb-8"
-      >
+      <details class="card card-border bg-base-100 group mb-6 shadow-sm sm:mb-8">
         <summary class="hover:text-primary flex cursor-pointer list-none items-center justify-between gap-3 p-4 font-semibold transition-colors select-none sm:px-5">
           <span class="inline-flex items-center gap-2">{t.post.toc}</span>
 
@@ -104,6 +182,88 @@ const visibleHeadings = headings.filter(
     color: var(--color-primary);
     font-weight: 600;
   }
+
+  /* 左侧 2px 主色指示条：不单靠颜色提示当前小节，与 ul 的 border-s 对齐 */
+  .toc-link--sidebar[aria-current="location"]::before {
+    content: "";
+    position: absolute;
+    inset-block: 0.35rem;
+    inset-inline-start: -0.8125rem;
+    width: 2px;
+    border-radius: 999px;
+    background-color: var(--color-primary);
+  }
+
+  li.ps-6 > .toc-link--sidebar[aria-current="location"]::before {
+    inset-inline-start: -1.5625rem;
+  }
+
+  /* 窄屏右下角悬浮目录按钮：与回到顶部按钮（back-to-top.css）同规格对齐叠放 */
+  .toc-fab {
+    position: fixed;
+    right: calc(0.5rem + env(safe-area-inset-right));
+    bottom: calc(
+      max(2rem, calc(env(safe-area-inset-bottom) + 0.75rem)) + 3.25rem
+    );
+    z-index: 44;
+
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 999px;
+    background-color: var(--color-base-100);
+    border: 1px solid var(--color-base-300);
+    color: var(--text-muted);
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.06),
+      0 4px 12px rgb(0 0 0 / 0.08);
+    transition:
+      color 0.2s ease,
+      border-color 0.2s ease;
+  }
+
+  .toc-fab:hover {
+    color: var(--color-primary);
+    border-color: color-mix(in oklab, var(--color-primary) 45%, transparent);
+  }
+
+  :global([data-theme="dark"]) .toc-fab {
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.3),
+      0 4px 12px rgb(0 0 0 / 0.4);
+  }
+
+  dialog.toc-sheet {
+    margin: auto auto 0;
+    padding: 0;
+    width: min(36rem, 100vw);
+    max-width: none;
+    max-height: 75svh;
+    border: 1px solid var(--color-base-300);
+    border-bottom: 0;
+    border-radius: 1.25rem 1.25rem 0 0;
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+    padding-bottom: env(safe-area-inset-bottom);
+    box-shadow: 0 -12px 36px rgb(10 12 20 / 0.2);
+  }
+
+  :global([data-theme="dark"]) dialog.toc-sheet {
+    background-color: var(--color-base-200);
+    border-color: color-mix(
+      in oklab,
+      var(--color-base-content) 14%,
+      var(--color-base-300)
+    );
+    box-shadow: 0 -12px 40px rgb(0 0 0 / 0.6);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .toc-fab {
+      transition: none;
+    }
+  }
 </style>
 
 <script>
@@ -111,6 +271,65 @@ const visibleHeadings = headings.filter(
     interface Window {
       __tocSpyCleanup?: () => void;
     }
+  }
+
+  function initTocDrawer() {
+    const drawer = document.getElementById(
+      "mobile-toc-drawer"
+    ) as HTMLDialogElement | null;
+    const openBtn = document.querySelector<HTMLButtonElement>(
+      "[data-toc-drawer-open]"
+    );
+
+    if (!drawer || !openBtn || openBtn.dataset.bound === "true") return;
+    openBtn.dataset.bound = "true";
+
+    openBtn.addEventListener("click", () => {
+      if (!drawer.open) {
+        drawer.showModal();
+        openBtn.setAttribute("aria-expanded", "true");
+        const activeLink = drawer.querySelector<HTMLElement>(
+          '[aria-current="location"]'
+        );
+        activeLink?.scrollIntoView({ block: "nearest" });
+      }
+    });
+
+    drawer.addEventListener("close", () => {
+      openBtn.setAttribute("aria-expanded", "false");
+    });
+
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      drawer.addEventListener("click", event => {
+        if (event.target !== drawer) return;
+        const rect = drawer.getBoundingClientRect();
+        const inside =
+          rect.top <= event.clientY &&
+          event.clientY <= rect.top + rect.height &&
+          rect.left <= event.clientX &&
+          event.clientX <= rect.left + rect.width;
+        if (!inside) drawer.close();
+      });
+    }
+
+    drawer
+      .querySelectorAll<HTMLAnchorElement>("[data-toc-drawer-link]")
+      .forEach(link => {
+        link.addEventListener("click", () => {
+          if (drawer.open) drawer.close();
+        });
+      });
+  }
+
+  // 桌面宽度下自动关闭窄屏目录抽屉，防止缩放后模态层锁住页面。
+  if (typeof window !== "undefined") {
+    window.matchMedia("(min-width: 80rem)").addEventListener("change", e => {
+      if (!e.matches) return;
+      const drawer = document.getElementById(
+        "mobile-toc-drawer"
+      ) as HTMLDialogElement | null;
+      if (drawer?.open) drawer.close();
+    });
   }
 
   function initTocScrollspy() {
@@ -135,20 +354,34 @@ const visibleHeadings = headings.filter(
 
     if (headings.length === 0) return;
 
-    let activeId = headings[0]!.id;
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    let activeId = "";
 
     function markActive(id: string): void {
+      if (id === activeId) return;
       activeId = id;
       for (const link of links) {
         if (link.dataset.tocLink === id) {
           link.setAttribute("aria-current", "location");
+          // 长目录滚动时让宽屏侧栏当前小节始终处于可视范围内
+          if (link.hasAttribute("data-toc-sidebar-link")) {
+            const scroller = link.closest<HTMLElement>(".article-toc-scroll");
+            if (scroller && scroller.scrollHeight > scroller.clientHeight) {
+              link.scrollIntoView({
+                block: "nearest",
+                behavior: reducedMotion ? "instant" : "smooth",
+              });
+            }
+          }
         } else {
           link.removeAttribute("aria-current");
         }
       }
     }
 
-    markActive(activeId);
+    markActive(headings[0]!.id);
 
     if (!("IntersectionObserver" in window)) return;
 
@@ -163,14 +396,12 @@ const visibleHeadings = headings.filter(
           }
         }
 
-        // 若有标题在视口上半区可见，优先取最靠上的那一条
         const firstVisible = headings.find(h => visibleIds.has(h.id));
         if (firstVisible) {
           markActive(firstVisible.id);
           return;
         }
 
-        // 全部滚出检测区时，取最后一个已滚过顶部锚线的标题
         const passed = headings.filter(
           h => h.getBoundingClientRect().top <= 120
         );
@@ -189,9 +420,17 @@ const visibleHeadings = headings.filter(
     };
   }
 
-  document.addEventListener("astro:page-load", initTocScrollspy);
+  document.addEventListener("astro:page-load", () => {
+    initTocDrawer();
+    initTocScrollspy();
+  });
   document.addEventListener("astro:before-swap", () => {
     window.__tocSpyCleanup?.();
+    const drawer = document.getElementById(
+      "mobile-toc-drawer"
+    ) as HTMLDialogElement | null;
+    if (drawer?.open) drawer.close();
   });
+  initTocDrawer();
   initTocScrollspy();
 </script>
