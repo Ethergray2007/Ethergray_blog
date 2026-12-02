@@ -14,6 +14,9 @@ import sharp from "sharp";
 export type OgFontBuffers = {
   regular: ArrayBuffer;
   bold: ArrayBuffer;
+  /** 可选中文字体回退（静态子集 TrueType），用于完整渲染中文标题与副标题 */
+  cjkRegular?: ArrayBuffer;
+  cjkBold?: ArrayBuffer;
 };
 
 type OgCardOptions = {
@@ -127,7 +130,10 @@ export async function renderOgPng({
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          fontFamily: "Google Sans Code",
+          fontFamily:
+            fonts.cjkRegular || fonts.cjkBold
+              ? '"Google Sans Code", "Noto Sans SC"'
+              : "Google Sans Code",
         },
         children: [
           {
@@ -213,6 +219,26 @@ export async function renderOgPng({
           weight: 700,
           style: "normal",
         },
+        ...(fonts.cjkRegular
+          ? [
+              {
+                name: "Noto Sans SC",
+                data: fonts.cjkRegular,
+                weight: 400 as const,
+                style: "normal" as const,
+              },
+            ]
+          : []),
+        ...(fonts.cjkBold
+          ? [
+              {
+                name: "Noto Sans SC",
+                data: fonts.cjkBold,
+                weight: 700 as const,
+                style: "normal" as const,
+              },
+            ]
+          : []),
       ],
     }
   );

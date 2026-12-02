@@ -11,6 +11,7 @@ import { XMLParser, XMLValidator } from "fast-xml-parser";
 import {
   parseSearchQuery,
   MAX_SEARCH_QUERY_LENGTH,
+  splitHighlightSegments,
   toPublicSearchResult,
 } from "../../src/utils/publicSearch.ts";
 
@@ -51,6 +52,21 @@ check("搜索结果只公开标题、摘要、链接，正文与内部字段不�
     description: "& 测试",
     url: "/posts/example/",
   });
+});
+check("关键词高亮安全切分：大小写不敏感且不把正则元字符当语法", () => {
+  assert.deepEqual(splitHighlightSegments("Astro 与 astro 实践", "ASTRO"), [
+    { text: "Astro", match: true },
+    { text: " 与 ", match: false },
+    { text: "astro", match: true },
+    { text: " 实践", match: false },
+  ]);
+  assert.deepEqual(splitHighlightSegments("价格 100% (含税)", "(含税)"), [
+    { text: "价格 100% ", match: false },
+    { text: "(含税)", match: true },
+  ]);
+  assert.deepEqual(splitHighlightSegments("原文", "   "), [
+    { text: "原文", match: false },
+  ]);
 });
 if (process.argv[2]) {
   const base = new URL(process.argv[2]);

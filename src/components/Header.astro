@@ -189,7 +189,7 @@ const searchHref = getRelativeLocaleUrl(locale, "search");
       <!-- Desktop navigation（在中间栏内居中） -->
       <nav
         class="hidden min-w-0 justify-center md:flex"
-        aria-label="Primary navigation"
+        aria-label={t.a11y.primaryNav}
       >
         <ul class="flex items-center gap-1">
           {
@@ -330,7 +330,7 @@ const searchHref = getRelativeLocaleUrl(locale, "search");
     </div>
 
     <!-- Navigation -->
-    <nav class="flex-1 overflow-y-auto p-4" aria-label="Mobile navigation">
+    <nav class="flex-1 overflow-y-auto p-4" aria-label={t.a11y.mobileNav}>
       <ul class="menu w-full gap-1">
         {
           navItems.map(item => (

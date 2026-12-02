@@ -2,7 +2,9 @@
 /**
  * 实时文章搜索
  * ============================================================
- * GET 表单可在没有 JavaScript 时使用，脚本只增强等待状态与结果刷新。
+ * GET 表单可在没有 JavaScript 时使用，脚本增强 300ms 输入防抖、
+ * 等待状态、结果刷新与安全关键词高亮（全程 textContent，零 innerHTML）。
+ *
  * 想删除：删此页面、api/public-search.ts、utils/publicSearch.ts，
  * 再移除页眉搜索入口、i18n 搜索文案与 README 登记。
  * ============================================================
@@ -20,6 +22,7 @@ import { getAssetPath } from "@/utils/withBase";
 import {
   parseSearchQuery,
   SEARCH_RESULT_LIMIT,
+  splitHighlightSegments,
   toPublicSearchResult,
   type PublicSearchResult,
 } from "@/utils/publicSearch";
@@ -122,11 +125,23 @@ if (error) {
                     href={result.url}
                     class="text-primary rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-4"
                   >
-                    {result.title}
+                    {splitHighlightSegments(result.title, query).map(seg =>
+                      seg.match ? (
+                        <mark class="search-highlight">{seg.text}</mark>
+                      ) : (
+                        seg.text
+                      )
+                    )}
                   </a>
                 </h3>
                 <p class="text-base-content-strong mt-2 text-sm leading-7">
-                  {result.description}
+                  {splitHighlightSegments(result.description, query).map(seg =>
+                    seg.match ? (
+                      <mark class="search-highlight">{seg.text}</mark>
+                    ) : (
+                      seg.text
+                    )
+                  )}
                 </p>
               </>
             </li>
@@ -138,13 +153,42 @@ if (error) {
   <Footer />
 </Layout>
 
+<style is:global>
+  .search-highlight {
+    border-radius: 0.25rem;
+    background: color-mix(in oklab, var(--color-primary) 18%, transparent);
+    color: inherit;
+    padding-inline: 0.15em;
+  }
+</style>
+
 <script>
   import {
     MAX_SEARCH_QUERY_LENGTH,
+    splitHighlightSegments,
     type PublicSearchResult,
   } from "@/utils/publicSearch";
 
   let activeRequest: AbortController | undefined;
+  let debounceTimer: number | undefined;
+
+  function appendHighlighted(
+    parent: HTMLElement,
+    text: string,
+    query: string
+  ): void {
+    for (const seg of splitHighlightSegments(text, query)) {
+      if (seg.match) {
+        const mark = document.createElement("mark");
+        mark.className = "search-highlight";
+        mark.textContent = seg.text;
+        parent.append(mark);
+      } else {
+        parent.append(document.createTextNode(seg.text));
+      }
+    }
+  }
+
   function initSearch() {
     const root = document.querySelector<HTMLElement>("#live-search");
     if (!root || root.dataset.initialized) return;
@@ -157,7 +201,7 @@ if (error) {
     root.dataset.initialized = "true";
     let generation = 0;
 
-    const showResults = (results: PublicSearchResult[]) => {
+    const showResults = (results: PublicSearchResult[], query: string) => {
       list.replaceChildren();
       for (const result of results) {
         const target = new URL(result.url, location.origin);
@@ -171,20 +215,19 @@ if (error) {
         link.href = target.href;
         link.className =
           "text-primary rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-4";
-        link.textContent = result.title;
+        appendHighlighted(link, result.title, query);
         const description = document.createElement("p");
         description.className =
           "text-base-content-strong mt-2 text-sm leading-7";
-        description.textContent = result.description;
+        appendHighlighted(description, result.description, query);
         heading.append(link);
         item.append(heading, description);
         list.append(item);
       }
     };
 
-    form.addEventListener("submit", async event => {
-      event.preventDefault();
-      const query = input.value.trim();
+    const runSearch = async (rawQuery: string) => {
+      const query = rawQuery.trim();
       const current = ++generation;
       activeRequest?.abort();
       activeRequest = new AbortController();
@@ -199,13 +242,15 @@ if (error) {
         pageUrl.pathname + pageUrl.search
       );
       sessionStorage.setItem("backUrl", pageUrl.pathname + pageUrl.search);
-      showResults([]);
+
       if (!query || query.length > MAX_SEARCH_QUERY_LENGTH) {
+        showResults([], "");
         status.textContent = query
           ? (root.dataset.tooLong ?? "")
           : (root.dataset.prompt ?? "");
         return;
       }
+
       button.disabled = true;
       root.setAttribute("aria-busy", "true");
       status.textContent = root.dataset.loading ?? "";
@@ -223,9 +268,8 @@ if (error) {
         const data = (await response.json()) as {
           results: PublicSearchResult[];
         };
-        // 旧查询即使晚到，也不能覆盖新关键词的结果或离开后重建的页面。
         if (current !== generation || !root.isConnected) return;
-        showResults(data.results);
+        showResults(data.results, query);
         status.textContent = data.results.length
           ? (root.dataset.count ?? "").replace(
               "{{n}}",
@@ -245,17 +289,31 @@ if (error) {
           root.setAttribute("aria-busy", "false");
         }
       }
+    };
+
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      window.clearTimeout(debounceTimer);
+      void runSearch(input.value);
     });
+
     input.addEventListener("input", () => {
-      ++generation;
-      activeRequest?.abort();
-      button.disabled = false;
-      root.setAttribute("aria-busy", "false");
-      showResults([]);
-      status.textContent = root.dataset.prompt ?? "";
+      window.clearTimeout(debounceTimer);
+      const trimmed = input.value.trim();
+      if (!trimmed) {
+        void runSearch("");
+        return;
+      }
+      debounceTimer = window.setTimeout(() => {
+        void runSearch(input.value);
+      }, 300);
     });
   }
-  document.addEventListener("astro:before-swap", () => activeRequest?.abort());
+
+  document.addEventListener("astro:before-swap", () => {
+    window.clearTimeout(debounceTimer);
+    activeRequest?.abort();
+  });
   document.addEventListener("astro:page-load", initSearch);
   initSearch();
 </script>

@@ -29,26 +29,137 @@ const items = await Promise.all(
 );
 ---
 
-{
-  items.some(({ Icon }) => Icon) && (
-    <div class="flex flex-none flex-col items-center justify-center gap-1 md:items-start">
-      <span class="italic">{t.post.sharePostIntro}</span>
-      <div class="text-center">
-        {items.map(({ url, title, Icon }) =>
-          Icon ? (
-            <LinkButton
-              href={`${url}${pageUrl}`}
-              class="scale-90 p-2 hover:rotate-6 sm:p-1"
-              title={title}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <Icon class="inline-block size-6 scale-125 fill-transparent stroke-current stroke-2 opacity-90 group-hover:fill-transparent sm:scale-110" />
-              <span class="sr-only">{title}</span>
-            </LinkButton>
-          ) : null
-        )}
-      </div>
-    </div>
-  )
-}
+<div class="flex flex-none flex-col items-start justify-center gap-2.5">
+  <span class="text-base-content-muted text-sm font-semibold">
+    {t.post.sharePostIntro}
+  </span>
+
+  <div class="flex flex-wrap items-center gap-2">
+    {/* 中文博客最高频分享方式：一键复制链接粘贴到微信/聊天软件 */}
+    <button
+      type="button"
+      data-copy-post-link
+      data-copy-label={t.post.copyLink}
+      data-copied-label={t.post.linkCopied}
+      data-copy-failed-label={t.post.linkCopyFailed}
+      aria-label={t.post.copyLinkLabel}
+      class="btn btn-outline btn-sm gap-1.5"
+    >
+      <svg
+        class="size-4 shrink-0"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"
+        ></path>
+        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
+        ></path>
+      </svg>
+      <span data-copy-post-link-text>{t.post.copyLink}</span>
+    </button>
+
+    {
+      items.map(({ url, title, Icon }) =>
+        Icon ? (
+          <LinkButton
+            href={`${url}${pageUrl}`}
+            class="scale-90 p-2 hover:rotate-6 sm:p-1"
+            title={title}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Icon class="inline-block size-6 scale-125 fill-transparent stroke-current stroke-2 opacity-90 group-hover:fill-transparent sm:scale-110" />
+            <span class="sr-only">{title}</span>
+          </LinkButton>
+        ) : null
+      )
+    }
+  </div>
+
+  <p
+    data-copy-post-link-status
+    role="status"
+    aria-live="polite"
+    class="text-base-content-muted min-h-5 text-xs"
+  >
+  </p>
+</div>
+
+<script>
+  function copyFallback(text: string): boolean {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      area.remove();
+    }
+  }
+
+  function initCopyPostLink() {
+    const buttons = document.querySelectorAll<HTMLButtonElement>(
+      "[data-copy-post-link]"
+    );
+
+    for (const btn of buttons) {
+      if (btn.dataset.initialized === "true") continue;
+      btn.dataset.initialized = "true";
+
+      let resetTimer: number | undefined;
+
+      btn.addEventListener("click", async () => {
+        const textEl = btn.querySelector<HTMLElement>(
+          "[data-copy-post-link-text]"
+        );
+        const statusEl = btn
+          .closest("div")
+          ?.parentElement?.querySelector<HTMLElement>(
+            "[data-copy-post-link-status]"
+          );
+        const url = window.location.href;
+        let ok = false;
+
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(url);
+            ok = true;
+          } else {
+            ok = copyFallback(url);
+          }
+        } catch {
+          ok = copyFallback(url);
+        }
+
+        const feedback = ok
+          ? (btn.dataset.copiedLabel ?? "Copied")
+          : (btn.dataset.copyFailedLabel ?? "Copy failed");
+
+        if (statusEl) statusEl.textContent = feedback;
+        if (textEl && ok) {
+          textEl.textContent = btn.dataset.copiedLabel ?? "Copied";
+        }
+
+        window.clearTimeout(resetTimer);
+        resetTimer = window.setTimeout(() => {
+          if (textEl) textEl.textContent = btn.dataset.copyLabel ?? "Copy link";
+          if (statusEl) statusEl.textContent = "";
+        }, 2500);
+      });
+    }
+  }
+
+  document.addEventListener("astro:page-load", initCopyPostLink);
+  initCopyPostLink();
+</script>

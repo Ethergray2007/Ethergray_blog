@@ -19,3 +19,10 @@ https://fonts.gstatic.com/s/googlesanscode/v22/pxihyogzv91QhV44Z_GQBHsGf5PuckJMZ
 ```
 
 本地 provider 用法：[Astro 官方文档](https://docs.astro.build/en/guides/fonts/#using-a-local-font-file)。升级字体时一起更新来源、许可证与这些文件；构建检查必须覆盖 `/og.png`。
+
+## 中文 OG 分享图子集字体
+
+站点默认图（`/og.png`）与文章动态分享图（`/posts/[slug]/index.png`）的中文回退字体放在 `public/fonts/`：
+
+- `noto-sans-sc-400-subset.ttf` / `noto-sans-sc-700-subset.ttf`：由 Google Fonts 官方仓库的 `NotoSansSC[wght].ttf`（SIL Open Font License 1.1，许可见 `public/fonts/OFL.txt`）经 `fontTools.varLib.instancer` 实例化为静态 400 / 700 字重，再抽取 GB2312 全部一二级常用汉字与常用中英文标点（约 7543 字符）生成。
+- 放在 `public/fonts/` 而非注册进 `<Font>`：正文继续零网络请求使用系统无衬线字体，中文字体仅在生成 OG 图片时由服务端加载并缓存于函数实例内存，不影响网页首屏体积。

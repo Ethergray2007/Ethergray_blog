@@ -1,6 +1,6 @@
 ---
-import type { Page } from "astro";
 import type { PublicPost } from "@/lib/publicPosts";
+import type { PaginationPage } from "@/utils/paginatePosts";
 
 import Layout from "@/layouts/Layout.astro";
 import Header from "@/components/Header.astro";
@@ -14,7 +14,7 @@ import { useTranslations } from "@/i18n";
 import config from "@/config";
 
 /** 动态列表只负责渲染。删除时移除 /posts 与分页路由里的本组件，并移除 README 登记。 */
-type Props = { page: Page<PublicPost> };
+type Props = { page: PaginationPage<PublicPost> };
 
 const { page } = Astro.props;
 
@@ -33,9 +33,19 @@ const t = useTranslations(locale);
         {t.pages.postsTitle}
       </h2>
 
-      <ul class="space-y-4 sm:space-y-5">
-        {page.data.map(data => <Card {...data} />)}
-      </ul>
+      {
+        page.data.length > 0 ? (
+          <ul class="space-y-4 sm:space-y-5">
+            {page.data.map(data => (
+              <Card {...data} />
+            ))}
+          </ul>
+        ) : (
+          <div class="alert alert-soft">
+            <span>{t.a11y.postsEmpty}</span>
+          </div>
+        )
+      }
     </section>
   </Main>
 

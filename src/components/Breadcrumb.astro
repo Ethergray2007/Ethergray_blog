@@ -73,7 +73,10 @@ if (breadcrumbList[0] === "tags" && !isNaN(Number(breadcrumbList[2]))) {
 }
 ---
 
-<nav class="breadcrumbs app-layout mt-6 mb-2 text-sm" aria-label="breadcrumb">
+<nav
+  class="breadcrumbs app-layout mt-6 mb-2 text-sm"
+  aria-label={t.a11y.breadcrumb}
+>
   <ul>
     <!-- Home -->
     <li>

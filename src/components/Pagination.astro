@@ -1,19 +1,23 @@
 ---
-import type { Page } from "astro";
 import type { PublicPost } from "@/lib/publicPosts";
+import {
+  buildPaginationItems,
+  type PaginationPage,
+} from "@/utils/paginatePosts";
 
 import IconArrowLeft from "@/assets/icons/IconArrowLeft.svg";
 import IconArrowRight from "@/assets/icons/IconArrowRight.svg";
 
-import { useTranslations } from "@/i18n";
+import { tplStr, useTranslations } from "@/i18n";
 
 type Props = {
-  page: Page<PublicPost>;
+  page: PaginationPage<PublicPost>;
 };
 
 const { page } = Astro.props;
 
 const t = useTranslations(Astro.currentLocale);
+const items = buildPaginationItems(page.currentPage, page.lastPage);
 ---
 
 {
@@ -21,9 +25,9 @@ const t = useTranslations(Astro.currentLocale);
     <nav
       class="my-8 flex justify-center"
       role="navigation"
-      aria-label="Pagination Navigation"
+      aria-label={t.a11y.paginationNav}
     >
-      <div class="join">
+      <div class="join flex-wrap justify-center">
         {page.url.prev ? (
           <a
             href={page.url.prev}
@@ -43,7 +47,35 @@ const t = useTranslations(Astro.currentLocale);
           </span>
         )}
 
-        <span class="btn join-item">
+        {items.map(item =>
+          item.type === "ellipsis" ? (
+            <span
+              class="btn btn-outline join-item btn-disabled hidden px-3 sm:inline-flex"
+              aria-hidden="true"
+            >
+              …
+            </span>
+          ) : item.page === page.currentPage ? (
+            <span
+              class="btn btn-primary join-item tabular-nums"
+              aria-current="page"
+              aria-label={tplStr(t.pagination.page, { n: item.page })}
+            >
+              {item.page}
+            </span>
+          ) : (
+            <a
+              href={page.pageUrl(item.page)}
+              class="btn btn-outline join-item hidden tabular-nums sm:inline-flex"
+              aria-label={tplStr(t.pagination.page, { n: item.page })}
+            >
+              {item.page}
+            </a>
+          )
+        )}
+
+        {/* 窄屏兜底展示当前页/总页数，避免页码过多折行 */}
+        <span class="btn join-item pointer-events-none tabular-nums sm:hidden">
           {page.currentPage} / {page.lastPage}
         </span>
 

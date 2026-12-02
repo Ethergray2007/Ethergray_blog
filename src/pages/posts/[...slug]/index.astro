@@ -18,6 +18,7 @@ import Tag from "@/components/Tag.astro";
 
 import { getPostUrl } from "@/utils/getPostPaths";
 import { getSortedPosts } from "@/utils/getSortedPosts";
+import { calculateReadingTime } from "@/utils/readingTime";
 import { slugifyStr } from "@/utils/slugify";
 import { toTransitionName } from "@/utils/toTransitionName";
 
@@ -28,7 +29,7 @@ import TableOfContents from "./_components/TableOfContents.astro";
 import CopyCodeButton from "./_components/CopyCodeButton.astro";
 import GiscusComments from "./_components/GiscusComments.astro";
 
-import { useTranslations } from "@/i18n";
+import { tplStr, useTranslations } from "@/i18n";
 import config from "@/config";
 
 let post: Awaited<ReturnType<typeof getPublicPost>>;
@@ -82,6 +83,8 @@ try {
   return publicReadError("", error);
 }
 const { html, headings } = rendered;
+const readingTime = calculateReadingTime(post.body);
+const hasToc = headings.filter(h => h.depth === 2 || h.depth === 3).length > 1;
 
 /**
  * 封面图。
@@ -115,120 +118,157 @@ const ogImage = ogImageUrl
 
   <main
     id="main-content"
-    class="reading-shell mt-10 pb-12 sm:mt-16 sm:pb-16 lg:pb-20"
+    class:list={[
+      "mt-10 pb-12 sm:mt-16 sm:pb-16 lg:pb-20",
+      hasToc
+        ? "article-layout-with-toc mx-auto w-full max-w-6xl px-4 sm:px-6"
+        : "reading-shell",
+    ]}
   >
-    <!-- 标题直接落在页面上，正文独立成纸面，避免每一段信息都像一张卡片。 -->
-    <header
-      class="article-heading border-base-300 mb-7 border-b pb-8 sm:mb-9 sm:pb-10"
-    >
-      <div class="flex flex-col gap-5">
-        <div
-          class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
-        >
-          <h1
-            style={{
-              viewTransitionName: toTransitionName(title),
-            }}
-            class="text-base-content min-w-0 text-3xl leading-[1.25] font-bold tracking-tight sm:text-4xl lg:text-5xl"
+    <div class="article-main min-w-0">
+      <!-- 标题直接落在页面上，正文独立成纸面，避免每一段信息都像一张卡片。 -->
+      <header
+        class="article-heading border-base-300 mb-7 border-b pb-8 sm:mb-9 sm:pb-10"
+      >
+        <div class="flex flex-col gap-5">
+          <div
+            class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
           >
-            {title}
-          </h1>
+            <h1
+              style={{
+                viewTransitionName: toTransitionName(title),
+              }}
+              class="text-base-content min-w-0 text-3xl leading-[1.25] font-bold tracking-tight sm:text-4xl lg:text-5xl"
+            >
+              {title}
+            </h1>
 
-          {
-            !hideEditPost && config.features.editPost?.enabled && (
-              <EditPost {hideEditPost} {post} class="shrink-0 max-sm:hidden" />
-            )
-          }
-        </div>
+            {
+              !hideEditPost && config.features.editPost?.enabled && (
+                <EditPost
+                  {hideEditPost}
+                  {post}
+                  class="shrink-0 max-sm:hidden"
+                />
+              )
+            }
+          </div>
 
-        <Datetime {pubDatetime} {modDatetime} {timezone} />
-        {
-          description && (
-            <p class="text-base-content-strong max-w-full text-base leading-8 sm:text-lg">
-              {description}
-            </p>
-          )
-        }
-      </div>
-    </header>
-
-    <!-- 目录：标题列表直接用 Astro 提取的 headings（见组件的文件头说明） -->
-    <div class="article-toc">
-      <TableOfContents {headings} />
-    </div>
-
-    <!-- Article content -->
-    <article
-      id="article"
-      class="article-paper bg-base-100 min-w-0 rounded-2xl"
-      data-heading-link-label={t.post.headingLink}
-      data-copy-label={t.post.copy}
-      data-copy-code-label={t.post.copyCode}
-      data-copied-label={t.post.copied}
-      data-copy-failed-label={t.post.copyFailed}
-    >
-      <div class="min-w-0 px-5 py-7 sm:px-9 sm:py-10">
-        <div
-          class:list={[
-            "app-prose w-full min-w-0",
-            "prose-pre:bg-(--shiki-light-bg)",
-            "dark:prose-pre:bg-(--shiki-dark-bg)",
-          ]}
-        >
-          <Fragment set:html={html} />
-        </div>
-      </div>
-    </article>
-
-    <!-- 代码块复制按钮：脚本会自己找到所有代码块挂上去 -->
-    <CopyCodeButton />
-
-    <!-- Article actions -->
-    <section class="mt-8 sm:mt-10">
-      <div class="border-base-300 border-y">
-        <div class="flex flex-col gap-6 py-6 sm:py-7">
-          <!-- Mobile edit -->
-          {
-            !hideEditPost && config.features.editPost?.enabled && (
-              <div class="sm:hidden">
-                <EditPost {hideEditPost} {post} />
-              </div>
-            )
-          }
-
-          <!-- Tags -->
-          {
-            tags.length > 0 && (
-              <div class="flex flex-col gap-3">
-                <span class="text-base-content-muted text-sm font-semibold">
-                  {t.post.tagLabel}
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Datetime {pubDatetime} {modDatetime} {timezone} />
+            {
+              readingTime.words > 0 && (
+                <span class="text-base-content-muted text-sm tabular-nums">
+                  {tplStr(t.post.readingTime, {
+                    words: readingTime.words,
+                    minutes: readingTime.minutes,
+                  })}
                 </span>
-
-                <ul class="flex flex-wrap gap-2">
-                  {tags.map(tag => (
-                    <Tag tag={slugifyStr(tag)} tagName={tag} size="sm" />
-                  ))}
-                </ul>
-              </div>
+              )
+            }
+          </div>
+          {
+            description && (
+              <p class="text-base-content-strong max-w-full text-base leading-8 sm:text-lg">
+                {description}
+              </p>
             )
           }
-
-          <!-- Share -->
-          <ShareLinks />
         </div>
-      </div>
-    </section>
+      </header>
 
-    <!-- Divider -->
-    <div class="my-6 sm:my-8">
-      <div class="divider"></div>
+      <!-- 窄屏目录：在 xl 以下放在正文上方可折叠；宽屏交给右侧吸顶目录 -->
+      {
+        hasToc && (
+          <div class="article-toc xl:hidden">
+            <TableOfContents {headings} variant="inline" />
+          </div>
+        )
+      }
+
+      <!-- Article content -->
+      <article
+        id="article"
+        class="article-paper bg-base-100 min-w-0 rounded-2xl"
+        data-heading-link-label={t.post.headingLink}
+        data-copy-label={t.post.copy}
+        data-copy-code-label={t.post.copyCode}
+        data-copied-label={t.post.copied}
+        data-copy-failed-label={t.post.copyFailed}
+      >
+        <div class="min-w-0 px-5 py-7 sm:px-9 sm:py-10">
+          <div
+            class:list={[
+              "app-prose w-full min-w-0",
+              "prose-pre:bg-(--shiki-light-bg)",
+              "dark:prose-pre:bg-(--shiki-dark-bg)",
+            ]}
+          >
+            <Fragment set:html={html} />
+          </div>
+        </div>
+      </article>
+
+      <!-- 代码块复制按钮：脚本会自己找到所有代码块挂上去 -->
+      <CopyCodeButton />
+
+      <!-- Article actions -->
+      <section class="mt-8 sm:mt-10">
+        <div class="border-base-300 border-y">
+          <div class="flex flex-col gap-6 py-6 sm:py-7">
+            <!-- Mobile edit -->
+            {
+              !hideEditPost && config.features.editPost?.enabled && (
+                <div class="sm:hidden">
+                  <EditPost {hideEditPost} {post} />
+                </div>
+              )
+            }
+
+            <!-- Tags -->
+            {
+              tags.length > 0 && (
+                <div class="flex flex-col gap-3">
+                  <span class="text-base-content-muted text-sm font-semibold">
+                    {t.post.tagLabel}
+                  </span>
+
+                  <ul class="flex flex-wrap gap-2">
+                    {tags.map(tag => (
+                      <Tag tag={slugifyStr(tag)} tagName={tag} size="sm" />
+                    ))}
+                  </ul>
+                </div>
+              )
+            }
+
+            <!-- Share -->
+            <ShareLinks />
+          </div>
+        </div>
+      </section>
+
+      <!-- Divider -->
+      <div class="my-6 sm:my-8">
+        <div class="divider"></div>
+      </div>
+
+      <!-- Previous / Next -->
+      <AdjacentPostNav {prevPost} {nextPost} />
+
+      <!-- 评论区（Giscus）：配置在 astro-paper.config.ts 的 comments 段，没配就不渲染 -->
+      <GiscusComments />
     </div>
 
-    <!-- Previous / Next -->
-    <AdjacentPostNav {prevPost} {nextPost} />
-
-    <!-- 评论区（Giscus）：配置在 astro-paper.config.ts 的 comments 段，没配就不渲染 -->
-    <GiscusComments />
+    {
+      hasToc && (
+        <div class="article-toc-aside hidden xl:block">
+          <div class="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pe-2">
+            <TableOfContents {headings} variant="sidebar" />
+          </div>
+        </div>
+      )
+    }
   </main>
 
   <Footer />
@@ -243,6 +283,27 @@ const ogImage = ogImageUrl
   .article-heading h1 {
     overflow-wrap: anywhere;
     text-wrap: balance;
+  }
+
+  .article-layout-with-toc .article-main {
+    margin-inline: auto;
+    width: 100%;
+    max-width: 48rem;
+  }
+
+  @media (min-width: 80rem) {
+    .article-layout-with-toc {
+      display: grid;
+      grid-template-columns: minmax(0, 48rem) 15rem;
+      justify-content: center;
+      gap: 3rem;
+      align-items: start;
+    }
+
+    .article-layout-with-toc .article-main {
+      margin-inline: 0;
+      max-width: none;
+    }
   }
 
   /* 目录是阅读导引，保留原来的折叠和锚点功能，只收掉卡片外观。 */

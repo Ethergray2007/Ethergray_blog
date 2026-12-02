@@ -1,28 +1,16 @@
 ---
 /**
- * 文章目录（TOC）
+ * 文章目录（TOC）+ 宽屏吸顶 Scrollspy
  * ============================================================
- * 自包含模块：标题列表由 Astro 提供，这里只负责渲染。
+ * 自包含模块：标题列表直接用 Astro 提取的 headings，这里负责渲染与当前章节高亮。
  *
- * 【为什么不自己解析 Markdown 标题】
- * 这里原来调 `getTableOfContents(post.body)`：拿正文正则扫 ## / ###，
- * 再用 github-slugger 算锚点 id。那是**重造轮子**，而且是个会漂移的轮子 ——
- * id 必须和 Astro 写进 HTML 的完全一致，任何语法差异都会变成"点了不动"：
- *   · 标题里带链接：Astro 用渲染后的文字算（参考-mdn），
- *     正则拿到的是原文（参考-mdnhttpsmdnio）
- *   · 还有代码块、行内 HTML、转义字符、收尾井号……
- *     每多支持一种写法就多一个坑，最后光"把 Markdown 拆成纯文本"
- *     就写了 60 行。
- *
- * Astro 的 `render(post)` 本来就返回
- *     headings: { depth, slug, text }[]
- * 其中 slug 就是它写进 `<h2 id="...">` 的那个值。直接用它，
- * 上面那一整类问题从根上不存在 —— 少一个文件、少一套会过时的规则。
+ * 两种形态：
+ *   · variant="inline"   窄屏（< xl）显示在正文上方，保留可折叠 <details open>
+ *   · variant="sidebar"  宽屏（≥ xl）固定在正文右侧 position: sticky，随阅读滚动高亮当前小节
  *
  * 想删掉目录功能？
  *   1. 删掉这个文件
- *   2. 删掉文章页里的 <TableOfContents /> 那一行
- *   3. 删掉 i18n 里的 post.toc（可选，留着也不影响）
+ *   2. 删掉文章页里的 <TableOfContents /> 引用
  * ============================================================
  */
 import type { MarkdownHeading } from "astro";
@@ -31,18 +19,16 @@ import { useTranslations } from "@/i18n";
 type Props = {
   /** 直接传 render(post) 的 headings */
   headings: MarkdownHeading[];
+  /** inline：正文上方折叠目录；sidebar：宽屏右侧吸顶目录 */
+  variant?: "inline" | "sidebar";
 };
 
-const { headings } = Astro.props;
+const { headings, variant = "inline" } = Astro.props;
 
 const t = useTranslations(Astro.currentLocale);
 
 /**
- * 只留 h2 / h3。
- *
- * h1 是文章标题本身，放进目录没意义；
- * h4 及更深在侧栏里会挤成一团，也去掉。
- * （Astro 给的 headings 含全部层级，筛选是我们的事。）
+ * 只留 h2 / h3：h1 是文章标题本身，h4 及更深在侧栏里过于细碎。
  */
 const visibleHeadings = headings.filter(
   heading => heading.depth === 2 || heading.depth === 3
@@ -50,77 +36,162 @@ const visibleHeadings = headings.filter(
 ---
 
 {
-  /* 少于两条就不显示目录，避免占地方 */
-  visibleHeadings.length > 1 && (
-    /*
-     * ⚠️ open 是有意加的，默认展开。
-     *
-     * 原来的写法没有 open，目录默认是折叠的 —— 而 <summary> 里
-     * 只有一个词「目录」。结果页面上呈现为一张**空卡片**：
-     * 占了卡片的内边距和位置，却不提供任何信息，
-     * 读者得先意识到"这里能点"才会看到内容。
-     *
-     * 展开之后摘要行变成一个小标题，列表直接可见 ——
-     * 该有的信息一眼就在，需要收起的人仍然可以点它折起来，
-     * 两种需求都满足。
-     */
-    <details
-      open
-      class="card card-border bg-base-100 group mb-6 shadow-sm sm:mb-8"
-    >
-      <summary class="hover:text-primary flex cursor-pointer list-none items-center justify-between gap-3 p-4 font-semibold transition-colors select-none sm:px-5">
-        <span class="inline-flex items-center gap-2">{t.post.toc}</span>
+  visibleHeadings.length > 1 &&
+    (variant === "sidebar" ? (
+      <aside class="toc-sidebar" aria-label={t.post.toc}>
+        <p class="text-base-content-muted mb-3 text-xs font-semibold tracking-wider uppercase">
+          {t.post.toc}
+        </p>
+        <nav aria-label={t.post.toc}>
+          <ul class="border-base-300 space-y-1 border-s text-sm">
+            {visibleHeadings.map(heading => (
+              <li class:list={[heading.depth === 3 ? "ps-6" : "ps-3"]}>
+                <a
+                  href={`#${heading.slug}`}
+                  data-toc-link={heading.slug}
+                  class="toc-link text-base-content-muted hover:text-primary block py-1 leading-snug transition-colors"
+                >
+                  {heading.text}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </aside>
+    ) : (
+      <details
+        open
+        class="card card-border bg-base-100 group mb-6 shadow-sm sm:mb-8"
+      >
+        <summary class="hover:text-primary flex cursor-pointer list-none items-center justify-between gap-3 p-4 font-semibold transition-colors select-none sm:px-5">
+          <span class="inline-flex items-center gap-2">{t.post.toc}</span>
 
-        {/*
-          折叠指示箭头。
-          用 CSS 的 group-open: 旋转，不写 JS —— details 的展开状态
-          浏览器自己管，脚本去同步它只会多一个出错的地方。
-          aria-hidden：它是纯视觉提示，读屏软件已经从 details 的
-          语义里知道这是可展开的了。
-        */}
-        <svg
-          class="text-base-content-faint size-4 shrink-0 transition-transform duration-200 group-open:rotate-180"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.5"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m6 9 6 6 6-6" />
-        </svg>
-      </summary>
+          <svg
+            class="text-base-content-faint size-4 shrink-0 transition-transform duration-200 group-open:rotate-180"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </summary>
 
-      <nav class="px-4 pb-4 sm:px-5" aria-label={t.post.toc}>
-        <ul class="border-base-300 space-y-2 border-s ps-4 text-sm">
-          {visibleHeadings.map(heading => (
-            <li class:list={[{ "ps-4": heading.depth === 3 }]}>
-              {/*
-                ⚠️ `block py-1` 不能删，它解决的是两个真实问题：
-
-                ① 触屏目标太小。链接原来只有 18px 高（text-sm 的行高），
-                   而 WCAG 2.2 SC 2.5.8 要求 24×24。加上 py-1 之后是
-                   26px，直接达标，不用去蹭"间距例外"那条豁免。
-
-                ② 第一条目录**紧贴着上面的 <summary>**（nav 没有 pt，
-                   间距是 0）。手机上想点第一条，很容易点到 summary，
-                   结果是目录被收起来 —— 而 summary 也是可点的。
-
-                改 py-1 而不是给 nav 加 pt：光加间距只能让第一条勉强
-                不撞，链接本身还是 18px 的小目标；把链接撑到 26px
-                两个问题一起解决。block 顺带让整行可点，行内更好按。
-              */}
-              <a
-                href={`#${heading.slug}`}
-                class="text-base-content-strong hover:text-primary link-hover block py-1 transition-colors"
-              >
-                {heading.text}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-    </details>
-  )
+        <nav class="px-4 pb-4 sm:px-5" aria-label={t.post.toc}>
+          <ul class="border-base-300 space-y-2 border-s ps-4 text-sm">
+            {visibleHeadings.map(heading => (
+              <li class:list={[{ "ps-4": heading.depth === 3 }]}>
+                <a
+                  href={`#${heading.slug}`}
+                  data-toc-link={heading.slug}
+                  class="toc-link text-base-content-strong hover:text-primary link-hover block py-1 transition-colors"
+                >
+                  {heading.text}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </details>
+    ))
 }
+
+<style>
+  .toc-link[aria-current="location"] {
+    color: var(--color-primary);
+    font-weight: 600;
+  }
+</style>
+
+<script>
+  declare global {
+    interface Window {
+      __tocSpyCleanup?: () => void;
+    }
+  }
+
+  function initTocScrollspy() {
+    window.__tocSpyCleanup?.();
+
+    const article = document.getElementById("article");
+    if (!article) return;
+
+    const links = Array.from(
+      document.querySelectorAll<HTMLAnchorElement>("[data-toc-link]")
+    );
+    if (links.length === 0) return;
+
+    const idSet = new Set(
+      links
+        .map(link => link.dataset.tocLink)
+        .filter((v): v is string => Boolean(v))
+    );
+    const headings = Array.from(
+      article.querySelectorAll<HTMLElement>("h2[id], h3[id]")
+    ).filter(h => idSet.has(h.id));
+
+    if (headings.length === 0) return;
+
+    let activeId = headings[0]!.id;
+
+    function markActive(id: string): void {
+      activeId = id;
+      for (const link of links) {
+        if (link.dataset.tocLink === id) {
+          link.setAttribute("aria-current", "location");
+        } else {
+          link.removeAttribute("aria-current");
+        }
+      }
+    }
+
+    markActive(activeId);
+
+    if (!("IntersectionObserver" in window)) return;
+
+    const visibleIds = new Set<string>();
+    const observer = new IntersectionObserver(
+      entries => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            visibleIds.add(entry.target.id);
+          } else {
+            visibleIds.delete(entry.target.id);
+          }
+        }
+
+        // 若有标题在视口上半区可见，优先取最靠上的那一条
+        const firstVisible = headings.find(h => visibleIds.has(h.id));
+        if (firstVisible) {
+          markActive(firstVisible.id);
+          return;
+        }
+
+        // 全部滚出检测区时，取最后一个已滚过顶部锚线的标题
+        const passed = headings.filter(
+          h => h.getBoundingClientRect().top <= 120
+        );
+        const latest = passed[passed.length - 1] ?? headings[0]!;
+        markActive(latest.id);
+      },
+      { rootMargin: "-80px 0px -65% 0px", threshold: 0 }
+    );
+
+    for (const heading of headings) {
+      observer.observe(heading);
+    }
+
+    window.__tocSpyCleanup = () => {
+      observer.disconnect();
+    };
+  }
+
+  document.addEventListener("astro:page-load", initTocScrollspy);
+  document.addEventListener("astro:before-swap", () => {
+    window.__tocSpyCleanup?.();
+  });
+  initTocScrollspy();
+</script>

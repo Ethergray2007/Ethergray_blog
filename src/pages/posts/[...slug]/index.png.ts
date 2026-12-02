@@ -65,16 +65,18 @@ export const GET: APIRoute = async ({ params, request }) => {
 
   // 动态路由运行于部署后的函数，构建机磁盘缓存不存在；通过本站静态 URL 取字体并缓存在函数实例内。
   try {
-    const [regular, bold] = await Promise.all([
+    const [regular, bold, cjkRegular, cjkBold] = await Promise.all([
       loadFontOnce(regularFontPath, request.url),
       loadFontOnce(boldFontPath, request.url),
+      loadFontOnce("/fonts/noto-sans-sc-400-subset.ttf", request.url),
+      loadFontOnce("/fonts/noto-sans-sc-700-subset.ttf", request.url),
     ]);
 
     const png = await renderOgPng({
       title: post.data.title,
       author: post.data.author,
       siteLabel: config.site.title,
-      fonts: { regular, bold },
+      fonts: { regular, bold, cjkRegular, cjkBold },
     });
 
     const headers = new Headers({ "Content-Type": "image/png" });
