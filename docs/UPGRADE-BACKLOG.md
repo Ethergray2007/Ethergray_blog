@@ -14,6 +14,14 @@
 
 ---
 
+## 2026-12-02 五阶段全面升级收口
+
+- **Phase 1（数据安全底座与排序收口）**：`posts` 表新增 `status` CHECK 约束与软删除 `deleted_at`（部分唯一索引释出回收站 slug）、新增 `post_revisions` 修订历史表；`migrate-for-test.ts` 改为读取 `_journal.json`；排序与 RSS/Atom 固定按首次发布时间 `pubDatetime` 倒序；新增 `scripts/export-posts.ts` 反向导出；`netlify.toml` 为 `[context.production]` 接入自动迁移；`astro.config.ts` 收口为单语 `locales: ["zh"]` 并新增 `i18n:test`、`migrations:test`。
+- **Phase 2（后台写作闭环与图床）**：接入 `@netlify/blobs`（按生产/预览上下文隔离，本地 dev 降级 `.netlify/local-blobs/`）+ Magic Bytes 校验上传 `POST /api/uploads` 与 `/media/[...key]` 不可变安全输出；新增鉴权预览端点 `POST /api/posts/preview`；升级 `/admin/posts`（状态与回收站筛选/恢复/彻底删除）与 `/admin/posts/[id]`（分屏预览、定时发布 `publishedAt`、拖拽粘贴传图、本地草稿防丢、修订历史回滚、保存直达线上）。
+- **Phase 3（读者端体验与门面）**：生成 SIL OFL 1.1 思源黑体（Noto Sans SC）400/700 常用 7543 字静态子集 TTF 彻底解决 OG 分享图中文方框；新增字数与阅读时长、宽屏右侧吸顶目录与 Scrollspy、一键复制文章链接、搜索 300ms 防抖与安全高亮、页码直达与空状态；浅色 `--text-faint-opacity` 调至 62% 达 WCAG AA；4 处英文 `aria-label` 迁入 i18n；首页双 GIF 用 `ffmpeg` 转为静音循环 WebM/MP4 + WebP Poster（体积降 82%，尊重 `prefers-reduced-motion`）。
+- **Phase 4（说说全动态化）**：新建 `notes` 表与 `/api/notes`、`/admin/notes` 快发管理页，`/notes` 改为实时渲染与话题筛选，首页计数实时读库，新增 `notes:import` / `notes:export`，移除静态 `src/content/notes/`。
+- **Phase 5（阅读量与点赞互动）**：新建 `post_metrics` 与 `post_metric_events` 表，使用单向加盐匿名哈希与单条 PostgreSQL CTE 原子去重/切换，新增 `/api/public/posts/:slug/{metrics,view,like}` 与自包含 `PostMetrics.astro` 异步互动栏（不破坏 30 秒 CDN 缓存，离线静默降级）。
+
 ## 2026-11-22 动态发布收口与安全补强
 
 - 移除未被引用的 `src/live.config.ts` 与 `postsFromDatabase()`，公开读取统一收口到 `src/lib/publicPosts.ts`，保留 `src/db/loaders/posts.ts` 中的纯字段映射 `toEntryData()`。

@@ -1,0 +1,224 @@
+---
+/**
+ * 文章阅读量与点赞互动栏
+ * ============================================================
+ * 自包含模块：只依赖公开互动接口 /api/public/posts/:slug/{metrics,view,like} 与 i18n。
+ *
+ * 【为什么用客户端异步加载，不在服务端直接写死数字】
+ * 文章详情页享有 30 秒 Netlify CDN 缓存。把阅读量和点赞剥离为异步请求后：
+ *   1. 文章 HTML 始终保持完整 CDN 缓存命中，不因计数牺牲首屏速度
+ *   2. 离线或测试拦截 API 时静默保持隐藏，绝不打断正文阅读或报错
+ *
+ * 想删掉这个功能？
+ *   1. 删掉这个文件
+ *   2. 删掉文章页里的 import 与 <PostMetrics /> 两行
+ *   3. 删掉 src/pages/api/_routes/metrics.ts、src/db/repositories/metrics.ts 与 src/lib/visitorHash.ts
+ * ============================================================
+ */
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+type Props = {
+  slug: string;
+};
+
+const { slug } = Astro.props;
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+---
+
+<div
+  data-post-metrics
+  data-slug={slug}
+  data-views-tpl={t.post.viewsCount}
+  data-like-label={t.post.likePost}
+  data-unlike-label={t.post.unlikePost}
+  data-liked-notice={t.post.likedNotice}
+  data-unliked-notice={t.post.unlikedNotice}
+  data-like-failed={t.post.likeFailed}
+  class="flex flex-wrap items-center gap-3"
+  hidden
+>
+  <button
+    type="button"
+    data-like-btn
+    aria-pressed="false"
+    aria-label={t.post.likePost}
+    class="btn btn-outline btn-sm gap-2 tabular-nums"
+  >
+    <svg
+      data-like-heart
+      class="size-4 shrink-0 transition-transform"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path
+        d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"
+      ></path>
+    </svg>
+    <span data-like-count>0</span>
+  </button>
+
+  <span data-views-count class="text-base-content-muted text-sm tabular-nums"
+  ></span>
+
+  <span
+    data-like-status
+    role="status"
+    aria-live="polite"
+    class="text-base-content-muted text-xs"></span>
+</div>
+
+<script>
+  type MetricsData = {
+    views: number;
+    likes: number;
+    liked: boolean;
+  };
+
+  function initPostMetrics() {
+    const roots = document.querySelectorAll<HTMLElement>("[data-post-metrics]");
+
+    for (const root of roots) {
+      if (root.dataset.initialized === "true") continue;
+      root.dataset.initialized = "true";
+
+      const slug = root.dataset.slug ?? "";
+      if (!slug) continue;
+
+      const likeBtn = root.querySelector<HTMLButtonElement>("[data-like-btn]");
+      const likeHeart = root.querySelector<SVGElement>("[data-like-heart]");
+      const likeCountEl = root.querySelector<HTMLElement>("[data-like-count]");
+      const viewsEl = root.querySelector<HTMLElement>("[data-views-count]");
+      const statusEl = root.querySelector<HTMLElement>("[data-like-status]");
+
+      let state: MetricsData = { views: 0, likes: 0, liked: false };
+      let busy = false;
+      const encoded = encodeURIComponent(slug);
+      const sessionKey = `ethergray-viewed:${slug}`;
+
+      function render(): void {
+        if (likeCountEl) likeCountEl.textContent = String(state.likes);
+        if (viewsEl) {
+          viewsEl.textContent = (root.dataset.viewsTpl ?? "{{n}}").replace(
+            "{{n}}",
+            String(state.views)
+          );
+        }
+        if (likeBtn) {
+          likeBtn.setAttribute("aria-pressed", state.liked ? "true" : "false");
+          likeBtn.setAttribute(
+            "aria-label",
+            state.liked
+              ? (root.dataset.unlikeLabel ?? "Remove like")
+              : (root.dataset.likeLabel ?? "Like")
+          );
+          likeBtn.classList.toggle("btn-primary", state.liked);
+          likeBtn.classList.toggle("btn-outline", !state.liked);
+        }
+        if (likeHeart) {
+          likeHeart.setAttribute("fill", state.liked ? "currentColor" : "none");
+        }
+      }
+
+      async function bootstrap(): Promise<void> {
+        let alreadyViewed = false;
+        try {
+          alreadyViewed = sessionStorage.getItem(sessionKey) === "1";
+        } catch {
+          // 忽略无痕模式存储限制
+        }
+
+        const endpoint = alreadyViewed
+          ? `/api/public/posts/${encoded}/metrics`
+          : `/api/public/posts/${encoded}/view`;
+        const method = alreadyViewed ? "GET" : "POST";
+
+        try {
+          const res = await fetch(endpoint, {
+            method,
+            signal: AbortSignal.timeout(8_000),
+          });
+          if (!res.ok) return;
+          const data = (await res.json()) as Partial<MetricsData>;
+          if (
+            typeof data.views !== "number" ||
+            typeof data.likes !== "number"
+          ) {
+            return;
+          }
+          state = {
+            views: data.views,
+            likes: data.likes,
+            liked: Boolean(data.liked),
+          };
+          if (!alreadyViewed) {
+            try {
+              sessionStorage.setItem(sessionKey, "1");
+            } catch {
+              // 忽略
+            }
+          }
+          render();
+          root.hidden = false;
+        } catch {
+          // 离线、超时或测试拦截 API 时静默降级，不打断正文阅读
+        }
+      }
+
+      likeBtn?.addEventListener("click", async () => {
+        if (busy) return;
+        busy = true;
+        likeBtn.disabled = true;
+
+        const prev = { ...state };
+        // 乐观更新，点击即反馈
+        state = {
+          ...state,
+          liked: !state.liked,
+          likes: Math.max(0, state.likes + (state.liked ? -1 : 1)),
+        };
+        render();
+
+        try {
+          const res = await fetch(`/api/public/posts/${encoded}/like`, {
+            method: "POST",
+            signal: AbortSignal.timeout(8_000),
+          });
+          if (!res.ok) throw new Error("LIKE_FAILED");
+          const data = (await res.json()) as MetricsData;
+          state = {
+            views: data.views,
+            likes: data.likes,
+            liked: Boolean(data.liked),
+          };
+          render();
+          if (statusEl) {
+            statusEl.textContent = state.liked
+              ? (root.dataset.likedNotice ?? "")
+              : (root.dataset.unlikedNotice ?? "");
+          }
+        } catch {
+          state = prev;
+          render();
+          if (statusEl) {
+            statusEl.textContent = root.dataset.likeFailed ?? "";
+          }
+        } finally {
+          busy = false;
+          likeBtn.disabled = false;
+        }
+      });
+
+      void bootstrap();
+    }
+  }
+
+  document.addEventListener("astro:page-load", initPostMetrics);
+  initPostMetrics();
+</script>

@@ -11,11 +11,14 @@
 
 | 变量 | 值 |
 | --- | --- |
-| `DATABASE_URL` | Neon 给的连接串，用 **Pooled** 那条（带 `-pooler`，见下方"连接串用哪一条"） |
+| `DATABASE_URL` | Neon 给的连接串，用 **Pooled** 那条（带 `-pooler`，见下方"连接串用哪一条"）；**作用域需同时勾选 Builds 和 Functions**（生产构建 `[context.production]` 会先自动跑 `npm run db:migrate`） |
 | `BETTER_AUTH_SECRET` | 和 `.env` 里同一个值 |
 | `GITHUB_CLIENT_ID` | **线上那个** OAuth App 的 Client ID |
 | `GITHUB_CLIENT_SECRET` | **线上那个** OAuth App 的 Client secret |
 | `GITHUB_OWNER_ID` | 你的 GitHub 用户 id（和本地填同一个数字） |
+| `METRICS_HASH_SALT`（可选） | 文章阅读量/点赞匿名访客哈希的独立盐值；不填则默认由 `BETTER_AUTH_SECRET` 派生 |
+
+> 提示：说说迁入 `notes` 表后，首次完成线上迁移请本地带 `.env` 运行一次 `npm run notes:import`（幂等），将原有的 2 条历史说说写入线上库。
 
 生成 `BETTER_AUTH_SECRET`：
 

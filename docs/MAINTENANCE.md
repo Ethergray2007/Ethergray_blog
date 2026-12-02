@@ -23,17 +23,28 @@
 
 验证命令是 `npm run auth:test` 和 `npm run admin:browser:test`。浏览器测试需要本地开发服务器，并用模拟接口验证交互；它不能证明真实 GitHub OAuth 或线上配置已通过。
 
-## 改完文章怎么确认上线
+## 改完文章与说说怎么确认上线
 
-文章存储在 Neon 数据库中，阅读页面按需读取并配合 Netlify CDN 30 秒缓存（见 `src/lib/publicCache.ts`），**不再触发整站重新构建**。
+文章与说说均存储在 Neon 数据库中，阅读页面按需读取并配合 Netlify CDN 30 秒缓存（见 `src/lib/publicCache.ts`），**不再触发整站重新构建**。排序固定按首次发布时间 `pubDatetime` 倒序，修改旧文章错别字仅更新页面上的「更新于」，不会顶到首页首位或重推 RSS。
 
 | 操作                         | 当前代码的行为                             | 你需要确认什么                                        |
 | ---------------------------- | ------------------------------------------ | ----------------------------------------------------- |
 | 保存草稿                     | 仅写入数据库，公开站点、搜索和订阅均不显示 | 后台重新打开仍能读到内容                              |
-| 新建并发布 / 改文章 / 改标签 | 写入数据库后立即生效，不消耗部署额度       | 最多等待约 30 秒刷新公开页面、`/search` 与 `/rss.xml` |
-| 已发布收回草稿 / 删除文章    | 立即对数据库不可见，旧缓存最多约 30 秒过期 | 最多约 30 秒后正文返回 404，列表与搜索同步消失        |
+| 新建并发布 / 定时发布 / 编辑 | 写入数据库后按发布时间窗口生效；改内容自动存历史快照 | 最多等待约 30 秒刷新公开页面、`/search` 与 `/rss.xml`；定时文章到期自动公开 |
+| 移入回收站 / 恢复 / 彻底删除 | 软删除后立即释放 slug 且前台不可见；回收站可恢复或彻底删除 | 最多约 30 秒后正文返回 404，列表与搜索同步消失        |
+| 发布或修改说说（`/admin/notes`） | 写入数据库 `notes` 表，支持话题标签与粘贴传图 | 最多约 30 秒后 `/notes` 与首页侧栏计数同步更新        |
 
-对应代码：`src/pages/api/_routes/posts.ts` 处理后台读写，`src/lib/publicPosts.ts` 统一过滤公开文章，`src/pages/admin/posts/[id].astro` 显示保存与公开提示。
+备份与迁移脚本（均走 `.env` 的 `DATABASE_URL`）：
+
+```powershell
+npm run posts:export   # 导出活跃文章到 backups/posts/（加 -- --include-trash 含回收站）
+npm run notes:export   # 导出全部说说到 backups/notes/
+npm run notes:import   # 幂等导入原始历史说说（加 -- --dir backups/notes 可从备份恢复）
+```
+
+图床说明：编辑器粘贴/拖拽上传的图片经 `POST /api/uploads` 校验 Magic Bytes（允许 PNG/JPEG/WebP/GIF/AVIF，≤ 5 MB，拒绝 SVG）后存入 Netlify Blobs（生产与预览按上下文隔离），公开由 `/media/[...key]` 带 1 年不可变缓存输出；本地 `npm run dev` 自动落盘 `.netlify/local-blobs/`。
+
+对应代码：`src/pages/api/_routes/{posts,notes,uploads,metrics}.ts` 处理后台与互动接口，`src/lib/{publicPosts,publicNotes,mediaStore}.ts` 统一数据与存储，`src/pages/admin/` 提供文章、回收站、修订历史与说说界面。
 
 ## 本地检查与排错
 
@@ -47,7 +58,7 @@ npm run build
 npm test
 ```
 
-离线构建和 10 组测试均**不依赖联网或 `.env`**。只有启动 `npm run dev` 访问真实 Neon 数据库，或 `git push` 到 GitHub 时需要网络/代理：
+离线构建和 15 组测试均**不依赖联网或 `.env`**。只有启动 `npm run dev` 访问真实 Neon 数据库，或 `git push` 到 GitHub 时需要网络/代理：
 
 ```powershell
 $env:NODE_USE_ENV_PROXY = "1"

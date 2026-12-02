@@ -37,6 +37,7 @@ import {
   resolveUserFromSession,
   type ResolveUser,
 } from "./auth.ts";
+import { metricsRoutes } from "./metrics.ts";
 import { noteRoutes } from "./notes.ts";
 import { postRoutes } from "./posts.ts";
 import { uploadRoutes } from "./uploads.ts";
@@ -151,6 +152,7 @@ export function createApi(
       .use(postRoutes(resolveUser))
       .use(noteRoutes(resolveUser))
       .use(uploadRoutes(resolveUser))
+      .use(metricsRoutes())
   );
 }
 

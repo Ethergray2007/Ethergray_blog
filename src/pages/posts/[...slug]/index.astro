@@ -28,6 +28,7 @@ import AdjacentPostNav from "./_components/AdjacentPostNav.astro";
 import TableOfContents from "./_components/TableOfContents.astro";
 import CopyCodeButton from "./_components/CopyCodeButton.astro";
 import GiscusComments from "./_components/GiscusComments.astro";
+import PostMetrics from "./_components/PostMetrics.astro";
 
 import { tplStr, useTranslations } from "@/i18n";
 import config from "@/config";
@@ -241,6 +242,9 @@ const ogImage = ogImageUrl
                 </div>
               )
             }
+
+            <!-- 阅读量与点赞互动（客户端异步加载，不破坏 30 秒 CDN 缓存） -->
+            <PostMetrics slug={post.id} />
 
             <!-- Share -->
             <ShareLinks />
