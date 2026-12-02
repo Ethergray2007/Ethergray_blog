@@ -13,6 +13,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { parse as parseYaml } from "yaml";
 import { applyMigrations } from "../../src/db/migrate-for-test.ts";
 import * as schema from "../../src/db/schema.ts";
 import {
@@ -20,10 +21,19 @@ import {
   deletePost,
   getPostBySlug,
   isSlugTaken,
+  listAdminPosts,
   listAllPosts,
-  listPublishedPosts,
+  listPostRevisions,
+  listPublicPostMetadata,
+  permanentlyDeletePost,
+  restorePost,
+  restorePostRevision,
   updatePost,
 } from "../../src/db/repositories/posts.ts";
+import {
+  formatPostAsMarkdown,
+  toExportFilename,
+} from "../../src/utils/postMarkdownExport.ts";
 /**
  * 只导入那个纯函数。
  *
@@ -110,7 +120,10 @@ const pub2 = await createPost(db, {
   publishedAt: new Date("2020-01-01T00:00:00Z"),
 });
 
-const published = await listPublishedPosts(db);
+const published = await listPublicPostMetadata(
+  db,
+  new Date(Date.now() + 60_000)
+);
 check("只返回已发布的", published.length === 2, `实际 ${published.length} 条`);
 check("不包含草稿", !published.some(p => p.slug === "draft-one"));
 check(
@@ -119,11 +132,11 @@ check(
   `第一条是 ${published[0]!.slug}`
 );
 
-const limited = await listPublishedPosts(db, 1);
-check("limit 生效", limited.length === 1);
+const adminActive = await listAdminPosts(db, "active");
+check("后台列表包含草稿且不含正文列", adminActive.length === 3 && !("body" in adminActive[0]!));
 
 const all = await listAllPosts(db);
-check("后台列表包含草稿", all.length === 3, `实际 ${all.length} 条`);
+check("全量导出列表包含草稿", all.length === 3, `实际 ${all.length} 条`);
 
 const found = await getPostBySlug(db, "published-two");
 check("按 slug 查到文章", found?.title === "已发布二");
@@ -151,8 +164,99 @@ check(
 
 check("更新不存在的 id 返回 null", (await updatePost(db, 99999, { title: "x" })) === null);
 
-check("删除成功返回 true", await deletePost(db, pub2.id));
-check("重复删除返回 false", !(await deletePost(db, pub2.id)));
+check("软删除成功返回 true", await deletePost(db, pub2.id));
+check("重复软删除返回 false", !(await deletePost(db, pub2.id)));
+check(
+  "软删除后在回收站可见，且从活跃列表消失",
+  (await listAdminPosts(db, "trash")).some(p => p.id === pub2.id) &&
+    !(await listAdminPosts(db, "active")).some(p => p.id === pub2.id)
+);
+check(
+  "软删除后释放原 slug，可供新文章复用",
+  !(await isSlugTaken(db, "published-two"))
+);
+
+/* ============================================================
+ * 修订历史与回收站恢复
+ * ========================================================== */
+console.log("\n=== 修订历史与回收站恢复 ===");
+
+const revisionsBefore = await listPostRevisions(db, pub2.id);
+check(
+  "前面修改 pub2 标题时已自动存下旧快照",
+  revisionsBefore.length === 1 && revisionsBefore[0]!.title === "已发布二",
+  `实际 ${revisionsBefore.length} 条`
+);
+
+// 从回收站恢复 pub2
+const restoredPub2 = await restorePost(db, pub2.id);
+check(
+  "从回收站恢复成功且清空 deletedAt",
+  restoredPub2 !== null && restoredPub2.deletedAt === null
+);
+
+// 回滚 pub2 到修订快照
+const rolledBack = await restorePostRevision(
+  db,
+  pub2.id,
+  revisionsBefore[0]!.id
+);
+check(
+  "回滚历史版本恢复原标题，且当前状态又自动存成新快照",
+  rolledBack?.title === "已发布二" &&
+    (await listPostRevisions(db, pub2.id)).length === 2
+);
+
+// 仅修改非内容字段（featured）不会产生无意义快照
+await updatePost(db, pub2.id, { featured: true });
+check(
+  "仅切换 featured 不新增修订历史",
+  (await listPostRevisions(db, pub2.id)).length === 2
+);
+
+// 再次软删除 pub2 → 新建同名 slug → 尝试直接恢复应撞部分唯一索引 → 换新 slug 恢复成功
+await deletePost(db, pub2.id);
+const replacement = await createPost(db, {
+  slug: "published-two",
+  title: "占用回收站旧 slug 的新文章",
+  status: "draft",
+});
+check("复用回收站文章的 slug 新建成功", replacement.id > 0);
+try {
+  await restorePost(db, pub2.id);
+  check("slug 已被活跃文章占用时直接恢复应失败", false, "居然恢复成功了");
+} catch (error) {
+  check(
+    "slug 已被占用时恢复被部分唯一索引拦截",
+    errorChainContains(error, "posts_slug_unique")
+  );
+}
+const restoredWithNewSlug = await restorePost(db, pub2.id, "published-two-restored");
+check(
+  "传入新 slug 后从回收站恢复成功",
+  restoredWithNewSlug?.slug === "published-two-restored"
+);
+
+// 彻底删除级联清理修订历史
+check("彻底删除返回 true", await permanentlyDeletePost(db, pub2.id));
+check(
+  "彻底删除后修订历史已级联清空",
+  (await listPostRevisions(db, pub2.id)).length === 0
+);
+await permanentlyDeletePost(db, replacement.id);
+
+// Markdown 反向导出纯函数对称性
+const sampleExport = formatPostAsMarkdown(pub1);
+const fmMatch = /^---\n([\s\S]*?)\n---\n\n([\s\S]*)$/.exec(sampleExport);
+check("导出 Markdown 包含合法 YAML frontmatter 与正文", fmMatch !== null);
+const parsedFm = parseYaml(fmMatch![1]!) as Record<string, unknown>;
+check(
+  "导出 frontmatter 字段与原文一致",
+  parsedFm.title === pub1.title &&
+    parsedFm.slug === pub1.slug &&
+    parsedFm.draft === false &&
+    toExportFilename("a/b:c") === "a-b-c.md"
+);
 
 /* ============================================================
  * slug 唯一约束
@@ -222,6 +326,23 @@ try {
   );
 }
 
+// 直接写库，验证非法 status 被数据库 CHECK 约束拒绝
+try {
+  await db.insert(schema.posts).values({
+    slug: "bad-status-test",
+    title: "非法状态测试",
+    status: "Published",
+    publishedAt: new Date(),
+  });
+  check("非法 status 应被数据库拒绝", false, "居然插进去了");
+} catch (error) {
+  check(
+    "非法 status 被 posts_status_allowed 拒绝",
+    errorChainContains(error, "posts_status_allowed"),
+    error instanceof Error ? error.message.split("\n")[0] : String(error)
+  );
+}
+
 // 草稿不需要发布时间，应该能正常插入
 const draftOk = await db
   .insert(schema.posts)
@@ -256,6 +377,7 @@ function fakeRow(overrides: Partial<schema.PostRow>): schema.PostRow {
     status: schema.POST_STATUS.published,
     featured: false,
     publishedAt: base,
+    deletedAt: null,
     createdAt: base,
     updatedAt: base,
     ...overrides,

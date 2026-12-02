@@ -53,6 +53,7 @@ export default [
        */
       "_*",
       "_*/**",
+      "backups/**",
     ],
   },
   ...eslintPluginAstro.configs.recommended,

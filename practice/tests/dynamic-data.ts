@@ -23,6 +23,7 @@ import {
   searchPublicPosts,
 } from "../../src/lib/publicPosts.ts";
 import { renderPostMarkdown } from "../../src/lib/postMarkdown.ts";
+import { sortPostsByPubDatetime } from "../../src/utils/sortPosts.ts";
 
 const client = new PGlite();
 const db = drizzle(client, { schema }) as unknown as Db;
@@ -131,6 +132,29 @@ try {
     assert.equal((await searchPublicPosts("新正文", 20, db, now)).length, 0);
     await deletePost(db, visible.id);
     assert.equal(await getPublicPost("new-slug", db, now), null);
+    assert.equal((await searchPublicPosts("新正文", 20, db, now)).length, 0);
+  });
+  await check("排序固定按首次发布时间倒序，改旧文错字不顶到首页首位", async () => {
+    const oldPost = await createPost(db, {
+      slug: "old-published",
+      title: "去年旧文",
+      status: "published",
+      publishedAt: new Date("2025-01-01T00:00:00.000Z"),
+    });
+    await createPost(db, {
+      slug: "new-published",
+      title: "今年新文",
+      status: "published",
+      publishedAt: new Date("2026-06-01T00:00:00.000Z"),
+    });
+    // 修改旧文：updatedAt 变成今天（比新文发布时间更新），但排序仍应按 pubDatetime
+    await updatePost(db, oldPost.id, { title: "去年旧文（修错别字）" });
+    const sorted = sortPostsByPubDatetime(
+      await listPublicPosts(db, new Date("2026-10-24T00:00:00.000Z"))
+    );
+    const oldIdx = sorted.findIndex(p => p.id === "old-published");
+    const newIdx = sorted.findIndex(p => p.id === "new-published");
+    assert.ok(newIdx !== -1 && oldIdx !== -1 && newIdx < oldIdx);
   });
   await check("数据库失败不会被伪装为空列表", async () => {
     const broken = {

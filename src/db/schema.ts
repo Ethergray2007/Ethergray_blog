@@ -21,10 +21,13 @@
  */
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   index,
+  integer,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
@@ -84,25 +87,40 @@ export const posts = pgTable(
     /** 是否首页精选 */
     featured: boolean("featured").notNull().default(false),
 
-    /** 发布时间。草稿阶段可以为空，发布时必须填 */
+    /** 发布时间。草稿阶段可以为空，发布时必须填；支持填写未来时间实现定时发布 */
     publishedAt: timestamp("published_at", { withTimezone: true }),
+
+    /**
+     * 软删除时间（回收站）。
+     * NULL 表示正常活跃文章；非空表示已移入回收站，前台不可见且不再占用 slug。
+     */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
 
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
 
-    /** 每次保存都更新，用来显示"最后修改于" */
+    /** 每次保存都更新，仅用于展示"最后更新于"，不影响公开列表和订阅排序 */
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   table => [
-    // slug 唯一：两篇文章不能抢同一个网址
-    uniqueIndex("posts_slug_unique").on(table.slug),
+    // 仅活跃文章的 slug 必须唯一：移入回收站后释放该 slug，避免无法复用旧网址
+    uniqueIndex("posts_slug_unique")
+      .on(table.slug)
+      .where(sql`${table.deletedAt} IS NULL`),
 
-    // 列表页永远是"只看已发布的，按发布时间倒序"，
-    // 给这两列建个联合索引，文章多了以后查询不会变慢
-    index("posts_status_published_at_idx").on(table.status, table.publishedAt),
+    // 列表页只查未删除的已发布文章并按发布时间倒序，部分索引更小、命中更稳
+    index("posts_status_published_at_idx")
+      .on(table.status, table.publishedAt)
+      .where(sql`${table.deletedAt} IS NULL`),
+
+    // 在数据库层兜住合法状态值，避免拼错状态导致文章静默从公开站点消失
+    check(
+      "posts_status_allowed",
+      sql`${table.status} IN ('draft', 'published')`
+    ),
 
     /**
      * 已发布的文章必须有发布时间。
@@ -125,9 +143,140 @@ export const posts = pgTable(
   ]
 );
 
+/**
+ * 文章修订历史快照
+ *
+ * 每次编辑真正修改了标题、摘要、正文、标签或 slug 时，
+ * 把修改前的旧内容存成一条快照，支持后台查看与一键回滚。
+ * 文章被彻底删除时通过外键级联清理。
+ */
+export const postRevisions = pgTable(
+  "post_revisions",
+  {
+    id: serial("id").primaryKey(),
+    postId: integer("post_id")
+      .notNull()
+      .references(() => posts.id, { onDelete: "cascade" }),
+    slug: varchar("slug", { length: 200 }).notNull(),
+    title: varchar("title", { length: 200 }).notNull(),
+    description: text("description").notNull().default(""),
+    body: text("body").notNull().default(""),
+    tags: text("tags").array().notNull().default([]),
+    status: varchar("status", { length: 20 }).notNull().default("draft"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  table => [
+    index("post_revisions_post_id_created_at_idx").on(
+      table.postId,
+      table.createdAt
+    ),
+  ]
+);
+
+/**
+ * 说说 / 碎片
+ *
+ * 有意不设标题字段（降低随手记录门槛），正文支持 Markdown，
+ * 按发布时间倒序在 /notes 展示，由 /admin/notes 在线快发与管理。
+ */
+export const notes = pgTable(
+  "notes",
+  {
+    id: serial("id").primaryKey(),
+    /** 说说正文（Markdown） */
+    body: text("body").notNull(),
+    /** 可选话题标签 */
+    tags: text("tags").array().notNull().default([]),
+    /** 发布时间（时间线排序依据） */
+    publishedAt: timestamp("published_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  table => [index("notes_published_at_idx").on(table.publishedAt)]
+);
+
+/**
+ * 文章互动计数（阅读量与点赞）
+ *
+ * 与 posts 一对一外键关联（彻底删除文章时级联清理），
+ * 由客户端异步请求读写，不破坏文章 HTML 的 30 秒 CDN 缓存。
+ */
+export const postMetrics = pgTable(
+  "post_metrics",
+  {
+    postId: integer("post_id")
+      .primaryKey()
+      .references(() => posts.id, { onDelete: "cascade" }),
+    views: integer("views").notNull().default(0),
+    likes: integer("likes").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  table => [
+    check(
+      "post_metrics_non_negative",
+      sql`${table.views} >= 0 AND ${table.likes} >= 0`
+    ),
+  ]
+);
+
+/**
+ * 文章互动防刷去重记录（不存任何明文 IP）
+ *
+ * - kind = 'view'：window_bucket 为 30 分钟时间桶，同访客同文章 30 分钟内仅计一次阅读
+ * - kind = 'like'：window_bucket 固定为 0，复合主键保证同访客同文章唯一点赞状态
+ */
+export const postMetricEvents = pgTable(
+  "post_metric_events",
+  {
+    postId: integer("post_id")
+      .notNull()
+      .references(() => posts.id, { onDelete: "cascade" }),
+    kind: varchar("kind", { length: 10 }).notNull(),
+    visitorHash: varchar("visitor_hash", { length: 64 }).notNull(),
+    windowBucket: bigint("window_bucket", { mode: "number" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  table => [
+    primaryKey({
+      columns: [
+        table.postId,
+        table.kind,
+        table.visitorHash,
+        table.windowBucket,
+      ],
+      name: "post_metric_events_pk",
+    }),
+    index("post_metric_events_kind_created_at_idx").on(
+      table.kind,
+      table.createdAt
+    ),
+    check(
+      "post_metric_events_kind_allowed",
+      sql`${table.kind} IN ('view', 'like')`
+    ),
+  ]
+);
+
 /** 从表定义推导出的行类型，供仓库函数使用 */
 export type PostRow = typeof posts.$inferSelect;
 export type NewPost = typeof posts.$inferInsert;
+export type PostRevisionRow = typeof postRevisions.$inferSelect;
+export type NewPostRevision = typeof postRevisions.$inferInsert;
+export type NoteRow = typeof notes.$inferSelect;
+export type NewNote = typeof notes.$inferInsert;
+export type PostMetricRow = typeof postMetrics.$inferSelect;
 
 /** 文章状态的可选值 */
 export const POST_STATUS = {

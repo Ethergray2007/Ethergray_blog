@@ -126,8 +126,12 @@ export default defineConfig({
           !page.endsWith("/archives/")),
     }),
   ],
+  /**
+   * 明确为单语中文站点：全站不生成空壳 /en/ 路由。
+   * src/i18n/lang/en.ts 保留作备用翻译并由 i18n:test 守卫与 zh.ts 保持键集合同步。
+   */
   i18n: {
-    locales: ["zh", "en"],
+    locales: ["zh"],
     defaultLocale: "zh",
     routing: {
       prefixDefaultLocale: false,

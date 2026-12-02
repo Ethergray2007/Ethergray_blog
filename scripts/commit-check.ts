@@ -71,6 +71,8 @@ const ALLOWED = [
   /\/_components\//,
   /* 内容集合里下划线开头的是"模板/示例"，约定就是留着 */
   /src\/content\/[^/]+\/_/,
+  /* Drizzle Kit 官方迁移索引文件固定叫 _journal.json，不是临时产物 */
+  /^drizzle\/meta\/_journal\.json$/,
 ];
 
 let problems = 0;

@@ -32,6 +32,17 @@ export default {
     copyCode: "Copy code",
     copied: "Copied",
     copyFailed: "Copy failed",
+    readingTime: "~{{words}} words · {{minutes}} min read",
+    copyLink: "Copy link",
+    copyLinkLabel: "Copy post link",
+    linkCopied: "Link copied to clipboard",
+    linkCopyFailed: "Could not copy link",
+    viewsCount: "{{n}} views",
+    likePost: "Like this post",
+    unlikePost: "Remove like",
+    likedNotice: "Thanks for liking!",
+    unlikedNotice: "Like removed",
+    likeFailed: "Could not update like. Please try again.",
     comments: "Comments",
     commentsHint:
       "Comments are powered by GitHub Discussions and need a GitHub account to post.",
@@ -108,6 +119,8 @@ export default {
   },
   notes: {
     empty: "No notes yet.",
+    allTags: "All",
+    emptyForTag: "No notes under this topic yet.",
   },
   projects: {
     empty: "No projects yet.",
@@ -133,13 +146,20 @@ export default {
   },
   a11y: {
     skipToContent: "Skip to content",
+    primaryNav: "Primary navigation",
+    mobileNav: "Mobile navigation",
+    breadcrumb: "Breadcrumb",
+    paginationNav: "Pagination navigation",
     openMenu: "Open menu",
     closeMenu: "Close menu",
     toggleTheme: "Toggle theme",
     searchPlaceholder: "Search posts...",
     noResults: "No results found",
+    postsEmpty: "No published posts yet.",
     goToPreviousPage: "Go to previous page",
     goToNextPage: "Go to next page",
+    motionPlay: "Play animation",
+    motionPause: "Pause animation",
   },
   notFound: {
     title: "404 Not Found",
@@ -162,11 +182,32 @@ export default {
       "Your session could not be checked. You can still try signing in with GitHub.",
     loginNoScript: "Enable JavaScript in your browser to sign in.",
 
+    navPosts: "Posts",
+    navNotes: "Notes",
+    backToSite: "View site",
+
     postsTitle: "Posts",
     newPost: "New post",
     edit: "Edit",
-    delete: "Delete",
-    confirmDelete: "Delete this post? This cannot be undone.",
+    viewPost: "View",
+    delete: "Move to trash",
+    confirmDelete: "Move this post to trash? You can restore it later.",
+    restore: "Restore",
+    deleteForever: "Delete permanently",
+    confirmDeleteForever:
+      "Permanently delete this post and all of its revision history? This cannot be undone.",
+    restoredNotice: "Post restored from trash.",
+    deletedToTrashNotice:
+      "Moved to trash. Public pages may take up to about 30 seconds to hide it.",
+    deletedForeverNotice: "Post permanently deleted.",
+    filterAll: "All",
+    filterPublished: "Published",
+    filterDraft: "Draft",
+    filterTrash: "Trash",
+    filterSearchPlaceholder: "Filter by title, slug, or tag...",
+    trashEmpty: "Trash is empty.",
+    filterNoMatch: "No posts match the current filter.",
+    colDeleted: "Deleted",
 
     editTitle: "Edit post",
     newPostTitle: "New post",
@@ -181,7 +222,41 @@ export default {
     fieldStatus: "Status",
     statusDraft: "Draft",
     statusPublished: "Published",
+    fieldPublishedAt: "Publish time (optional; future time schedules post)",
+    publishedAtHint:
+      "Leave blank when publishing to publish immediately at the current time.",
+    clearPublishedAt: "Clear time",
     fieldFeatured: "Featured",
+
+    modeEdit: "Edit",
+    modePreview: "Preview",
+    modeSplit: "Split",
+    previewLoading: "Rendering preview...",
+    previewEmpty:
+      "Write Markdown content to preview it with the exact site renderer.",
+    previewFailed: "Could not render preview. Please try again.",
+    insertImage: "Upload image",
+    uploadingImage: "Uploading image...",
+    uploadImageFailed: "Image upload failed.",
+    uploadImageHint:
+      "Paste, drag-and-drop, or pick an image (PNG/JPEG/WebP/GIF/AVIF, max 5 MB)",
+
+    localDraftFound: "A newer unsaved draft was found in this browser.",
+    restoreLocalDraft: "Restore local draft",
+    discardLocalDraft: "Discard",
+
+    revisionsButton: "Revisions",
+    revisionsTitle: "Revision history",
+    revisionsLoading: "Loading revisions...",
+    revisionsEmpty:
+      "No revisions yet. Edits to title, description, body, or tags are snapshotted automatically.",
+    revisionsLoadFailed: "Could not load revisions.",
+    restoreRevision: "Restore version",
+    confirmRestoreRevision:
+      "Restore this revision? The current version will also be saved as a revision.",
+    revisionRestored: "Restored the selected revision.",
+    closeDialog: "Close",
+
     save: "Save",
     saving: "Saving...",
     saved: "Saved",
@@ -189,6 +264,7 @@ export default {
       "Saved as a draft. Drafts are private; previously published content may take up to about 30 seconds to disappear.",
     savedPublished:
       "Saved and published. The site may take up to about 30 seconds to update.",
+    viewLivePost: "View live post →",
     invalidPostId: "The post ID in the URL is invalid.",
     titleRequired: "The title cannot be empty.",
     loadFailed: "Could not load the post.",
@@ -210,5 +286,20 @@ export default {
     colStatus: "Status",
     colUpdated: "Updated",
     colActions: "Actions",
+
+    notesTitle: "Notes",
+    noteBodyPlaceholder:
+      "Jot down a quick thought... Markdown and pasted screenshots supported",
+    noteTagsPlaceholder: "Tags (optional, comma-separated)",
+    notePublish: "Publish note",
+    notePublishing: "Publishing...",
+    notePublished: "Published. Public pages update within about 30 seconds.",
+    noteEmpty: "No notes yet. Write your first note above.",
+    noteBodyRequired: "Note content cannot be empty.",
+    noteSaveEdit: "Save changes",
+    noteCancelEdit: "Cancel",
+    noteConfirmDelete: "Delete this note? This cannot be undone.",
+    noteDeleted: "Note deleted.",
+    noteUpdated: "Note updated.",
   },
 } satisfies UIStrings;

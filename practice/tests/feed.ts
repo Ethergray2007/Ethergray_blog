@@ -89,8 +89,8 @@ const older = {
 const path = (post: { id: string }) => `/posts/${post.id}/`;
 const feed = buildPostFeed([original, older], site, path);
 const fixture = verify(feed.rss2(), feed.atom1(), "测试数据");
-check("订阅更新时间取全部文章中的最新时间", () =>
-  assert.equal(fixture.atom.updated, "2026-02-01T00:00:00.000Z")
+check("订阅更新时间固定取最新首次发布时间（改旧文错字不重推）", () =>
+  assert.equal(fixture.atom.updated, "2026-01-01T00:00:00.000Z")
 );
 check("测试文章确实写入订阅而非空结果", () =>
   assert.equal(fixture.rssItems.length, 2)

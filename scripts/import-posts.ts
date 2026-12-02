@@ -110,9 +110,23 @@ function asDate(value: unknown, field: string, file: string): Date {
 
 /* ------------------------------------------------------------ */
 
-const files = (await readdir(POSTS_DIR)).filter(file =>
-  /\.mdx?$/.test(file)
-);
+let files: string[];
+try {
+  files = (await readdir(POSTS_DIR)).filter(file => /\.mdx?$/.test(file));
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    console.log(
+      [
+        "",
+        `ℹ️ ${POSTS_DIR} 目录不存在（文章已全部迁移到数据库 posts 表，本脚本仅在首次迁移或从备份导回时使用）。`,
+        "如果需要从 git 历史或备份目录重新导入，请先恢复该目录下的 .md 文件。",
+        "",
+      ].join("\n")
+    );
+    process.exit(0);
+  }
+  throw error;
+}
 
 if (files.length === 0) {
   console.log(

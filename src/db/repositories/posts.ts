@@ -4,29 +4,43 @@
  * 这一层只做一件事：**和数据库打交道**。
  * 不碰 HTTP、不碰 Astro、不判断权限 —— 那些是上层的事。
  *
- * 为什么每个函数都接收 db 参数，而不是在文件顶部建一个连接：
- *   这样测试时可以塞一个内存数据库（PGlite）进来，
- *   不用真的连线上库，也不会污染数据。
- *   这就是"依赖注入"最简单的一种形式。
+ * 【为什么这里不使用 db.transaction()】
+ * 生产环境走 Neon HTTP 驱动（见 src/db/client.ts），它结构性不支持
+ * 交互式事务；而测试用的 PGlite 支持事务。为了避免「测试全绿、线上 500」，
+ * 本仓库严禁调用 db.transaction()，所有写入都按失败安全顺序组合。
  *
  * 约定：
  *   所有返回单条记录的函数，查不到时返回 null（不抛异常）。
  *   "查不到"是正常情况，不是错误；由调用方决定怎么处理。
  * ============================================================
  */
-import { and, desc, eq, ilike, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+} from "drizzle-orm";
 
-/**
- * 注意这里写了 `.ts` 后缀，和项目其他地方（省略后缀）不一样。
- *
- * 原因是这一层要在 Astro 之外单独跑测试（见 practice/_repo-probe.ts）：
- * Node 直接执行 TS 时不支持省略后缀，会报 MODULE_NOT_FOUND。
- * 写全后缀之后，Astro 构建和 node 脚本两边都能解析。
- */
 import type { Db } from "../client.ts";
-import { POST_STATUS, posts, type NewPost, type PostRow } from "../schema.ts";
+import {
+  POST_STATUS,
+  postRevisions,
+  posts,
+  type NewPost,
+  type PostRevisionRow,
+  type PostRow,
+} from "../schema.ts";
 
-/** 列表和搜索不下载正文，避免每次打开首页都搬运整个博客。 */
+/** 单篇文章最多保留的修订快照条数，防止频繁保存导致表无限膨胀 */
+export const MAX_REVISIONS_PER_POST = 50;
+
+/** 列表和搜索不下载正文，避免每次打开首页或后台列表都搬运整个博客。 */
 const metadataColumns = {
   id: posts.id,
   slug: posts.slug,
@@ -36,16 +50,67 @@ const metadataColumns = {
   status: posts.status,
   featured: posts.featured,
   publishedAt: posts.publishedAt,
+  deletedAt: posts.deletedAt,
   createdAt: posts.createdAt,
   updatedAt: posts.updatedAt,
 };
+
 export type PostMetadataRow = Omit<PostRow, "body">;
+export type AdminPostScope = "active" | "trash";
 
 function publiclyVisibleBefore(cutoff: Date) {
   return and(
+    isNull(posts.deletedAt),
     eq(posts.status, POST_STATUS.published),
     lt(posts.publishedAt, cutoff)
   );
+}
+
+/** 比较两份文章状态，判断是否有值得留档的内容变化 */
+function hasRevisionWorthyChange(before: PostRow, after: PostRow): boolean {
+  if (
+    before.slug !== after.slug ||
+    before.title !== after.title ||
+    before.description !== after.description ||
+    before.body !== after.body
+  ) {
+    return true;
+  }
+
+  if (before.tags.length !== after.tags.length) {
+    return true;
+  }
+
+  return before.tags.some((tag, index) => tag !== after.tags[index]);
+}
+
+/** 为单篇文章记录一条旧版本快照，并裁剪超出上限的最旧快照 */
+async function saveRevisionSnapshot(db: Db, snapshot: PostRow): Promise<void> {
+  await db.insert(postRevisions).values({
+    postId: snapshot.id,
+    slug: snapshot.slug,
+    title: snapshot.title,
+    description: snapshot.description,
+    body: snapshot.body,
+    tags: snapshot.tags,
+    status: snapshot.status,
+  });
+
+  const overflow = await db
+    .select({ id: postRevisions.id })
+    .from(postRevisions)
+    .where(eq(postRevisions.postId, snapshot.id))
+    .orderBy(desc(postRevisions.createdAt), desc(postRevisions.id))
+    .offset(MAX_REVISIONS_PER_POST);
+
+  if (overflow.length > 0) {
+    await db.delete(postRevisions).where(
+      inArray(
+        postRevisions.id,
+        overflow.map(item => item.id)
+      )
+    );
+  }
 }
 
 export async function listPublicPostMetadata(
@@ -100,51 +165,56 @@ export async function searchPublicPostMetadata(
 }
 
 /**
- * 列出已发布的文章，按发布时间从新到旧。
+ * 列出后台文章（只取元数据列，不含正文）。
  *
- * @param limit  最多返回几条。不传则全部
+ * - active：正常文章（含草稿与已发布），按发布/创建时间倒序
+ * - trash：回收站文章，按删除时间倒序
  */
-export async function listPublishedPosts(
+export async function listAdminPosts(
   db: Db,
-  limit?: number
-): Promise<PostRow[]> {
-  const query = db
-    .select()
-    .from(posts)
-    .where(eq(posts.status, POST_STATUS.published))
-    /**
-     * 排序：发布时间从新到旧。
-     *
-     * 这里不需要处理 NULL（比如 SQL 的 "nulls last"），
-     * 因为 schema.ts 里加了检查约束：
-     * **已发布的文章必然有发布时间**，不可能出现 NULL。
-     * 把规则放到数据库层，查询就能写得这么简单。
-     */
-    .orderBy(desc(posts.publishedAt));
+  scope: AdminPostScope = "active"
+): Promise<PostMetadataRow[]> {
+  if (scope === "trash") {
+    return db
+      .select(metadataColumns)
+      .from(posts)
+      .where(isNotNull(posts.deletedAt))
+      .orderBy(desc(posts.deletedAt), desc(posts.id));
+  }
 
-  return limit === undefined ? query : query.limit(limit);
+  return db
+    .select(metadataColumns)
+    .from(posts)
+    .where(isNull(posts.deletedAt))
+    .orderBy(
+      desc(sql`coalesce(${posts.publishedAt}, ${posts.createdAt})`),
+      desc(posts.id)
+    );
 }
 
 /**
- * 列出所有文章，包含草稿。给后台管理用。
+ * 列出文章完整行（含正文），主要供导出备份脚本与全量检查使用。
+ * 默认只含活跃文章；传 includeTrash: true 可连同回收站一起导出。
  */
-export async function listAllPosts(db: Db): Promise<PostRow[]> {
-  return (
-    db
-      .select()
-      .from(posts)
-      // 草稿还没有发布时间，所以排序用"发布时间，没有就退回创建时间"。
-      // coalesce 是 SQL 的"取第一个非空值"。
-      .orderBy(desc(sql`coalesce(${posts.publishedAt}, ${posts.createdAt})`))
+export async function listAllPosts(
+  db: Db,
+  options: { includeTrash?: boolean } = {}
+): Promise<PostRow[]> {
+  const baseQuery = db.select().from(posts);
+  const filtered = options.includeTrash
+    ? baseQuery
+    : baseQuery.where(isNull(posts.deletedAt));
+
+  return filtered.orderBy(
+    desc(sql`coalesce(${posts.publishedAt}, ${posts.createdAt})`),
+    desc(posts.id)
   );
 }
 
 /**
- * 按 slug 查单篇文章。
+ * 按 slug 查活跃文章。
  *
- * @param db
- * @param slug  网址里的标识，例如 "hello-astro"
- * @returns 查不到返回 null
+ * 移入回收站的文章不再占用该 slug，因此这里固定排除已软删除行。
  */
 export async function getPostBySlug(
   db: Db,
@@ -153,7 +223,7 @@ export async function getPostBySlug(
   const rows = await db
     .select()
     .from(posts)
-    .where(eq(posts.slug, slug))
+    .where(and(eq(posts.slug, slug), isNull(posts.deletedAt)))
     .limit(1);
 
   return rows[0] ?? null;
@@ -162,14 +232,18 @@ export async function getPostBySlug(
 /**
  * 按 id 查单篇文章。
  *
- * 后台是按 id 编辑的（这样改 slug 时链接不会失效），所以需要这个。
- *
- * 为什么不复用"列出全部再过滤"：
- *   那是把所有数据读进内存里筛。现在只有几篇文章看不出差别，
- *   但这是个会随文章数变慢的写法，不值得为了少写几行而留下。
+ * 默认只查活跃文章（软删除后视为 404）；后台查看回收站或恢复时传 includeTrash: true。
  */
-export async function getPostById(db: Db, id: number): Promise<PostRow | null> {
-  const rows = await db.select().from(posts).where(eq(posts.id, id)).limit(1);
+export async function getPostById(
+  db: Db,
+  id: number,
+  options: { includeTrash?: boolean } = {}
+): Promise<PostRow | null> {
+  const where = options.includeTrash
+    ? eq(posts.id, id)
+    : and(eq(posts.id, id), isNull(posts.deletedAt));
+
+  const rows = await db.select().from(posts).where(where).limit(1);
 
   return rows[0] ?? null;
 }
@@ -178,7 +252,7 @@ export async function getPostById(db: Db, id: number): Promise<PostRow | null> {
  * 新建文章。
  *
  * status 为 published 而 publishedAt 为空时，自动补上当前时间 ——
- * 否则文章会"已发布但没有发布时间"，在按时间排序的列表里行为诡异。
+ * 否则文章会触发数据库的 posts_published_requires_date 检查约束。
  */
 export async function createPost(db: Db, input: NewPost): Promise<PostRow> {
   const values: NewPost = { ...input };
@@ -193,25 +267,10 @@ export async function createPost(db: Db, input: NewPost): Promise<PostRow> {
 }
 
 /**
- * 按 slug 新增或更新一篇文章。
+ * 按 slug 新增或更新一篇活跃文章（供 Markdown 导入脚本幂等使用）。
  *
- * 只给"把 Markdown 导入数据库"用（scripts/import-posts.ts）。
- * 导入必须能**重复运行** —— 中途出错重跑时，已有的文章应该被更新，
- * 而不是变成两份内容一样的文章。
- *
- * 【为什么不写成"先查再决定插入还是更新"】
- *   那是两次查询加一次判断，而且把"slug 不能重复"这条规则在代码里
- *   又写了一遍（数据库里已经有 posts_slug_unique 唯一索引）。
- *   交给数据库的 ON CONFLICT 一次完成，规则只有一处。
- *
- * 【为什么 createdAt / updatedAt 是必填的】
- *   它们有数据库默认值（now()），但默认值只在**插入**时生效。
- *   走冲突分支（UPDATE）时如果调用方没给，就会把这两列写成 NULL，
- *   或者把"最后修改时间"刷成现在 —— 后者会让同一篇文章导入两次
- *   得到不同的数据，那就不算幂等了。
- *
- * ⚠️ 注意 insert 和 update 两个分支共用同一份 values：
- *   否则容易出现"插入时用了默认值，更新时却写成 NULL"的不一致。
+ * 注意：posts_slug_unique 已升级为带 `WHERE deleted_at IS NULL` 的部分唯一索引，
+ * PostgreSQL 要求 ON CONFLICT 必须带完全匹配的 targetWhere 才能命中该索引。
  */
 export async function upsertPostBySlug(
   db: Db,
@@ -226,6 +285,7 @@ export async function upsertPostBySlug(
     status: input.status ?? POST_STATUS.draft,
     featured: input.featured ?? false,
     publishedAt: input.publishedAt ?? null,
+    deletedAt: null,
     createdAt: input.createdAt,
     updatedAt: input.updatedAt,
   };
@@ -233,58 +293,129 @@ export async function upsertPostBySlug(
   const rows = await db
     .insert(posts)
     .values(values)
-    .onConflictDoUpdate({ target: posts.slug, set: values })
+    .onConflictDoUpdate({
+      target: posts.slug,
+      targetWhere: isNull(posts.deletedAt),
+      set: values,
+    })
     .returning();
 
   return rows[0]!;
 }
 
 /**
- * 更新文章。
+ * 更新活跃文章，并在内容发生实质变化时自动把旧版本写入 post_revisions。
  *
- * 会自动刷新 updatedAt，调用方不用自己传 —— 忘传的话
- * "最后修改时间"就不准了，还不容易发现。
+ * 顺序设计（不用交互式事务，兼容 Neon HTTP 驱动）：
+ *   1. 先查出修改前的活跃行 existing（不存在或已在回收站直接返回 null）
+ *   2. 执行 UPDATE posts ... RETURNING *（若 slug 冲突或约束失败会直接抛错，不留脏快照）
+ *   3. UPDATE 成功后，仅当标题/摘要/正文/标签/slug 真正变化时，把 existing 存入修订历史
  *
- * @returns 更新后的文章；id 不存在则返回 null
+ * @returns 更新后的文章；id 不存在或已在回收站则返回 null
  */
 export async function updatePost(
   db: Db,
   id: number,
   changes: Partial<NewPost>
 ): Promise<PostRow | null> {
+  const existing = await getPostById(db, id);
+
+  if (!existing) {
+    return null;
+  }
+
+  const nextStatus = changes.status ?? existing.status;
   const values: Partial<NewPost> = {
     ...changes,
     updatedAt: new Date(),
   };
 
-  // 从草稿改成已发布时，补上发布时间
-  if (values.status === POST_STATUS.published) {
-    const existing = await db
-      .select({ publishedAt: posts.publishedAt })
-      .from(posts)
-      .where(eq(posts.id, id))
-      .limit(1);
+  // 已发布文章必须有发布时间：
+  //   · 草稿改发布且未传 publishedAt → 自动补当前时间
+  //   · 已发布文章把 publishedAt 置空 → 保留原发布时间（不触发数据库 CHECK 报错）
+  if (nextStatus === POST_STATUS.published) {
+    const resolvedPublishedAt =
+      values.publishedAt !== undefined
+        ? values.publishedAt
+        : existing.publishedAt;
 
-    if (existing[0] && !existing[0].publishedAt && !values.publishedAt) {
-      values.publishedAt = new Date();
+    if (!resolvedPublishedAt) {
+      values.publishedAt = existing.publishedAt ?? new Date();
     }
   }
 
   const rows = await db
     .update(posts)
     .set(values)
-    .where(eq(posts.id, id))
+    .where(and(eq(posts.id, id), isNull(posts.deletedAt)))
+    .returning();
+
+  const updated = rows[0] ?? null;
+
+  if (updated && hasRevisionWorthyChange(existing, updated)) {
+    await saveRevisionSnapshot(db, existing);
+  }
+
+  return updated;
+}
+
+/**
+ * 软删除文章（移入回收站）。
+ *
+ * 移入回收站后前台立即不可见，且因为部分唯一索引只管 deleted_at IS NULL，
+ * 原来的 slug 会被释放出来可供新文章使用。
+ *
+ * @returns 成功移入回收站返回 true；不存在或已在回收站返回 false
+ */
+export async function softDeletePost(db: Db, id: number): Promise<boolean> {
+  const now = new Date();
+  const rows = await db
+    .update(posts)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(and(eq(posts.id, id), isNull(posts.deletedAt)))
+    .returning({ id: posts.id });
+
+  return rows.length > 0;
+}
+
+/** 默认删除即软删除（保持原有导出名兼容） */
+export const deletePost = softDeletePost;
+
+/**
+ * 从回收站恢复文章。
+ *
+ * 可选传入 newSlug 以解决恢复时与现有活跃文章 slug 撞车的问题；
+ * 若撞车，数据库部分唯一索引会抛出 23505 唯一冲突供上层转成 409。
+ *
+ * @returns 恢复后的文章；id 不存在或本就不在回收站返回 null
+ */
+export async function restorePost(
+  db: Db,
+  id: number,
+  newSlug?: string
+): Promise<PostRow | null> {
+  const rows = await db
+    .update(posts)
+    .set({
+      deletedAt: null,
+      updatedAt: new Date(),
+      ...(newSlug !== undefined ? { slug: newSlug } : {}),
+    })
+    .where(and(eq(posts.id, id), isNotNull(posts.deletedAt)))
     .returning();
 
   return rows[0] ?? null;
 }
 
 /**
- * 删除文章。
+ * 彻底删除文章（物理 DELETE，并由外键级联清理修订历史与计数）。
  *
  * @returns 删掉了返回 true；id 不存在返回 false
  */
-export async function deletePost(db: Db, id: number): Promise<boolean> {
+export async function permanentlyDeletePost(
+  db: Db,
+  id: number
+): Promise<boolean> {
   const rows = await db.delete(posts).where(eq(posts.id, id)).returning({
     id: posts.id,
   });
@@ -292,8 +423,62 @@ export async function deletePost(db: Db, id: number): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** 列出某篇文章的历史版本快照（最新的在前） */
+export async function listPostRevisions(
+  db: Db,
+  postId: number
+): Promise<PostRevisionRow[]> {
+  return db
+    .select()
+    .from(postRevisions)
+    .where(eq(postRevisions.postId, postId))
+    .orderBy(desc(postRevisions.createdAt), desc(postRevisions.id));
+}
+
+/** 查询单条历史版本快照 */
+export async function getPostRevision(
+  db: Db,
+  postId: number,
+  revisionId: number
+): Promise<PostRevisionRow | null> {
+  const rows = await db
+    .select()
+    .from(postRevisions)
+    .where(
+      and(eq(postRevisions.postId, postId), eq(postRevisions.id, revisionId))
+    )
+    .limit(1);
+
+  return rows[0] ?? null;
+}
+
 /**
- * 判断某个 slug 是否已被占用。
+ * 回滚活跃文章到指定的历史版本内容（恢复标题、摘要、正文、标签）。
+ *
+ * 不强行覆写当前 slug 和发布状态，避免线上外链突然 404 或草稿意外公开；
+ * 复用 updatePost()，所以回滚前当前版本也会自动存成新快照，回滚本身可撤销。
+ */
+export async function restorePostRevision(
+  db: Db,
+  postId: number,
+  revisionId: number
+): Promise<PostRow | null> {
+  const revision = await getPostRevision(db, postId, revisionId);
+
+  if (!revision) {
+    return null;
+  }
+
+  return updatePost(db, postId, {
+    title: revision.title,
+    description: revision.description,
+    body: revision.body,
+    tags: revision.tags,
+  });
+}
+
+/**
+ * 判断某个 slug 是否已被其他**活跃**文章占用。
  *
  * 编辑文章时如果没改 slug，它当然会"被自己占用"，
  * 所以可以传 excludeId 把当前文章排除掉。
@@ -305,8 +490,12 @@ export async function isSlugTaken(
 ): Promise<boolean> {
   const where =
     excludeId === undefined
-      ? eq(posts.slug, slug)
-      : and(eq(posts.slug, slug), sql`${posts.id} <> ${excludeId}`);
+      ? and(eq(posts.slug, slug), isNull(posts.deletedAt))
+      : and(
+          eq(posts.slug, slug),
+          isNull(posts.deletedAt),
+          sql`${posts.id} <> ${excludeId}`
+        );
 
   const rows = await db
     .select({ id: posts.id })

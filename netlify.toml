@@ -1,3 +1,5 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
 # Netlify 部署配置
 # ============================================================
 # 为什么需要这个文件：
@@ -8,8 +10,8 @@
 #   写死之后，本地跑什么、线上就跑什么。
 
 [build]
-  # 和 package.json 里的 build 脚本保持一致：
-  #   astro check → astro build
+  # 默认构建（含 Deploy Preview / Branch Deploy）只构建、不改数据库结构，
+  # 防止预览分支的未验证变更提前改写生产库。
   command = "npm run build"
 
   # Astro 的输出目录
@@ -20,7 +22,8 @@
   # （Astro 7 需要 Node >= 22.12）
   NODE_VERSION = "24"
 
-# 本地预览线上产物的命令：npx netlify dev
-# 想固定某个分支才部署生产环境时，可以用下面这段
-# [context.production]
-#   branch = "main"
+# 生产部署上下文（需在 Netlify 后台确认 Production branch 为 main，
+# 且 DATABASE_URL 环境变量已勾选 Builds 作用域）：
+# 先应用尚未执行的 Drizzle 迁移，再执行类型检查与构建，避免代码上线但表结构滞后。
+[context.production]
+  command = "npm run db:migrate && npm run build"

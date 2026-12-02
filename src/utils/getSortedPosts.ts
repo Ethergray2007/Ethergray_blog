@@ -1,22 +1,14 @@
 import type { PublicPost } from "@/lib/publicPosts";
 import { postFilter } from "./postFilter";
+import { sortPostsByPubDatetime } from "./sortPosts";
 
 /**
- * Returns posts that are eligible to be shown to users, sorted by “last updated”
- * descending (uses `modDatetime` when present, otherwise `pubDatetime`).
+ * 筛选并排序公开可见的文章。
  *
- * Note: filtering respects drafts and scheduled posts via `postFilter()`.
+ * 固定按首次发布时间 `pubDatetime` 降序排列（同秒按 id 稳定兜底）：
+ * 修改旧文章的错别字只会更新页面上的「更新于（modDatetime）」展示，
+ * 不会把去年的老文章顶到首页第一位或重新推给 RSS 订阅者。
  */
 export function getSortedPosts(posts: PublicPost[]) {
-  return posts
-    .filter(postFilter)
-    .sort(
-      (a, b) =>
-        Math.floor(
-          new Date(b.data.modDatetime ?? b.data.pubDatetime).getTime() / 1000
-        ) -
-        Math.floor(
-          new Date(a.data.modDatetime ?? a.data.pubDatetime).getTime() / 1000
-        )
-    );
+  return sortPostsByPubDatetime(posts.filter(postFilter));
 }

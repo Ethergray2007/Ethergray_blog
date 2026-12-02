@@ -68,6 +68,20 @@ export interface UIStrings {
     copyCode: string;
     copied: string;
     copyFailed: string;
+    /** 字数与阅读时长 */
+    readingTime: string;
+    /** 分享区一键复制文章链接 */
+    copyLink: string;
+    copyLinkLabel: string;
+    linkCopied: string;
+    linkCopyFailed: string;
+    /** 阅读量与点赞互动 */
+    viewsCount: string;
+    likePost: string;
+    unlikePost: string;
+    likedNotice: string;
+    unlikedNotice: string;
+    likeFailed: string;
     /**
      * 评论区（Giscus）的标题和一行说明。
      *
@@ -212,6 +226,10 @@ export interface UIStrings {
   notes: {
     /** 一条都没有时显示 */
     empty: string;
+    /** 全部标签筛选按钮 */
+    allTags: string;
+    /** 选中标签下为空 */
+    emptyForTag: string;
   };
   /** 项目页面上用到的零散文案 */
   projects: {
@@ -253,13 +271,20 @@ export interface UIStrings {
   };
   a11y: {
     skipToContent: string;
+    primaryNav: string;
+    mobileNav: string;
+    breadcrumb: string;
+    paginationNav: string;
     openMenu: string;
     closeMenu: string;
     toggleTheme: string;
     searchPlaceholder: string;
     noResults: string;
+    postsEmpty: string;
     goToPreviousPage: string;
     goToNextPage: string;
+    motionPlay: string;
+    motionPause: string;
   };
   notFound: {
     title: string;
@@ -284,12 +309,31 @@ export interface UIStrings {
     loginCancelled: string;
     loginSessionUnavailable: string;
     loginNoScript: string;
-    /** 文章列表 */
+    /** 后台导航 */
+    navPosts: string;
+    navNotes: string;
+    backToSite: string;
+    /** 文章列表与回收站 */
     postsTitle: string;
     newPost: string;
     edit: string;
+    viewPost: string;
     delete: string;
     confirmDelete: string;
+    restore: string;
+    deleteForever: string;
+    confirmDeleteForever: string;
+    restoredNotice: string;
+    deletedToTrashNotice: string;
+    deletedForeverNotice: string;
+    filterAll: string;
+    filterPublished: string;
+    filterDraft: string;
+    filterTrash: string;
+    filterSearchPlaceholder: string;
+    trashEmpty: string;
+    filterNoMatch: string;
+    colDeleted: string;
     /** 编辑器 */
     editTitle: string;
     newPostTitle: string;
@@ -303,13 +347,43 @@ export interface UIStrings {
     fieldStatus: string;
     statusDraft: string;
     statusPublished: string;
+    fieldPublishedAt: string;
+    publishedAtHint: string;
+    clearPublishedAt: string;
     fieldFeatured: string;
+    /** 预览与媒体上传 */
+    modeEdit: string;
+    modePreview: string;
+    modeSplit: string;
+    previewLoading: string;
+    previewEmpty: string;
+    previewFailed: string;
+    insertImage: string;
+    uploadingImage: string;
+    uploadImageFailed: string;
+    uploadImageHint: string;
+    /** 本地草稿保护 */
+    localDraftFound: string;
+    restoreLocalDraft: string;
+    discardLocalDraft: string;
+    /** 修订历史 */
+    revisionsButton: string;
+    revisionsTitle: string;
+    revisionsLoading: string;
+    revisionsEmpty: string;
+    revisionsLoadFailed: string;
+    restoreRevision: string;
+    confirmRestoreRevision: string;
+    revisionRestored: string;
+    closeDialog: string;
+    /** 保存与状态 */
     save: string;
     saving: string;
     saved: string;
     /** 保存草稿之后的提示：草稿不会出现在站点上 */
     savedAsDraft: string;
     savedPublished: string;
+    viewLivePost: string;
     invalidPostId: string;
     titleRequired: string;
     loadFailed: string;
@@ -333,5 +407,19 @@ export interface UIStrings {
     colStatus: string;
     colUpdated: string;
     colActions: string;
+    /** 说说后台管理 */
+    notesTitle: string;
+    noteBodyPlaceholder: string;
+    noteTagsPlaceholder: string;
+    notePublish: string;
+    notePublishing: string;
+    notePublished: string;
+    noteEmpty: string;
+    noteBodyRequired: string;
+    noteSaveEdit: string;
+    noteCancelEdit: string;
+    noteConfirmDelete: string;
+    noteDeleted: string;
+    noteUpdated: string;
   };
 }

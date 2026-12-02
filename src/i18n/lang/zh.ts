@@ -33,6 +33,17 @@ export default {
     copyCode: "复制代码",
     copied: "已复制",
     copyFailed: "复制失败",
+    readingTime: "约 {{words}} 字 · 阅读约 {{minutes}} 分钟",
+    copyLink: "复制链接",
+    copyLinkLabel: "复制本文链接",
+    linkCopied: "链接已复制，可直接粘贴分享",
+    linkCopyFailed: "复制失败，请手动复制地址栏链接",
+    viewsCount: "{{n}} 次阅读",
+    likePost: "点赞这篇文章",
+    unlikePost: "取消点赞",
+    likedNotice: "感谢喜欢！",
+    unlikedNotice: "已取消点赞",
+    likeFailed: "操作失败，请稍后再试",
     comments: "评论",
     commentsHint:
       "评论由 GitHub Discussions 提供，需要 GitHub 账号登录后才能发言。",
@@ -115,6 +126,8 @@ export default {
 
   notes: {
     empty: "还没有说说。",
+    allTags: "全部",
+    emptyForTag: "该话题下暂时没有说说。",
   },
 
   projects: {
@@ -142,13 +155,20 @@ export default {
 
   a11y: {
     skipToContent: "跳转到主要内容",
+    primaryNav: "主导航",
+    mobileNav: "移动导航",
+    breadcrumb: "面包屑导航",
+    paginationNav: "分页导航",
     openMenu: "打开菜单",
     closeMenu: "关闭菜单",
     toggleTheme: "切换主题",
     searchPlaceholder: "搜索文章……",
     noResults: "未找到结果",
+    postsEmpty: "还没有公开文章，稍后再来看看吧。",
     goToPreviousPage: "前往上一页",
     goToNextPage: "前往下一页",
+    motionPlay: "播放动画",
+    motionPause: "暂停动画",
   },
 
   notFound: {
@@ -171,11 +191,31 @@ export default {
       "暂时无法检查登录状态，你仍可以尝试用 GitHub 登录。",
     loginNoScript: "请启用浏览器的 JavaScript 后再登录。",
 
+    navPosts: "文章",
+    navNotes: "说说",
+    backToSite: "回站点",
+
     postsTitle: "文章管理",
     newPost: "写新文章",
     edit: "编辑",
-    delete: "删除",
-    confirmDelete: "确定要删除这篇文章吗？删掉之后无法恢复。",
+    viewPost: "查看",
+    delete: "移入回收站",
+    confirmDelete: "确定要把这篇文章移入回收站吗？之后可以随时恢复。",
+    restore: "恢复",
+    deleteForever: "彻底删除",
+    confirmDeleteForever:
+      "确定彻底删除这篇文章及其全部历史版本吗？删除后无法找回。",
+    restoredNotice: "已从回收站恢复文章。",
+    deletedToTrashNotice: "已移入回收站，前台最多约 30 秒后下线。",
+    deletedForeverNotice: "已彻底删除文章。",
+    filterAll: "全部",
+    filterPublished: "已发布",
+    filterDraft: "草稿",
+    filterTrash: "回收站",
+    filterSearchPlaceholder: "按标题、slug 或标签筛选……",
+    trashEmpty: "回收站是空的。",
+    filterNoMatch: "没有符合筛选条件的文章。",
+    colDeleted: "删除时间",
 
     editTitle: "编辑文章",
     newPostTitle: "写新文章",
@@ -189,13 +229,46 @@ export default {
     fieldStatus: "状态",
     statusDraft: "草稿",
     statusPublished: "已发布",
+    fieldPublishedAt: "发布时间（可选，填未来时间即定时发布）",
+    publishedAtHint: "留空且选择已发布时，保存即按当前时间发布。",
+    clearPublishedAt: "清空时间",
     fieldFeatured: "置顶",
+
+    modeEdit: "编辑",
+    modePreview: "预览",
+    modeSplit: "分屏",
+    previewLoading: "正在渲染预览……",
+    previewEmpty: "写点 Markdown 正文，这里会按前台同款样式实时预览。",
+    previewFailed: "预览渲染失败，请稍后重试。",
+    insertImage: "上传图片",
+    uploadingImage: "正在上传图片……",
+    uploadImageFailed: "图片上传失败。",
+    uploadImageHint:
+      "支持粘贴截图、拖拽或点击上传（PNG/JPEG/WebP/GIF/AVIF，≤5 MB）",
+
+    localDraftFound: "检测到浏览器中有一份较新的本地未保存草稿。",
+    restoreLocalDraft: "恢复本地草稿",
+    discardLocalDraft: "丢弃",
+
+    revisionsButton: "历史版本",
+    revisionsTitle: "修订历史",
+    revisionsLoading: "正在加载历史版本……",
+    revisionsEmpty:
+      "还没有修订记录。修改标题、摘要、正文或标签后会自动保存旧版本。",
+    revisionsLoadFailed: "加载历史版本失败。",
+    restoreRevision: "回滚到此版本",
+    confirmRestoreRevision:
+      "确定回滚到该历史版本吗？当前内容也会自动保留为一条新历史记录。",
+    revisionRestored: "已回滚到选中的历史版本。",
+    closeDialog: "关闭",
+
     save: "保存",
     saving: "保存中……",
     saved: "已保存",
     savedAsDraft:
       "已保存为草稿。草稿不公开，已上线的旧内容最多约 30 秒后隐藏。",
     savedPublished: "已保存并公开，站点最多约 30 秒后更新。",
+    viewLivePost: "查看线上文章 →",
     invalidPostId: "网址里的文章编号不对。",
     titleRequired: "标题不能为空。",
     loadFailed: "加载文章失败。",
@@ -217,5 +290,19 @@ export default {
     colStatus: "状态",
     colUpdated: "更新时间",
     colActions: "操作",
+
+    notesTitle: "说说管理",
+    noteBodyPlaceholder: "记一两句当下的想法……支持 Markdown 和直接粘贴截图",
+    noteTagsPlaceholder: "话题标签（可选，逗号分隔，例如：日常, 博客）",
+    notePublish: "发布说说",
+    notePublishing: "发布中……",
+    notePublished: "已发布，前台最多约 30 秒后更新。",
+    noteEmpty: "还没有说说。在上面写第一条吧。",
+    noteBodyRequired: "说说内容不能为空。",
+    noteSaveEdit: "保存修改",
+    noteCancelEdit: "取消",
+    noteConfirmDelete: "确定要删除这条说说吗？删除后无法恢复。",
+    noteDeleted: "说说已删除。",
+    noteUpdated: "说说已更新。",
   },
 } satisfies UIStrings;

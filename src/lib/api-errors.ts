@@ -31,4 +31,8 @@ export const API_ERROR = {
   internal: "INTERNAL",
   /** 路由不存在 */
   noRoute: "NO_ROUTE",
+  /** 来源不被允许（跨站写请求拦截，HTTP 403） */
+  forbidden: "FORBIDDEN",
+  /** 请求过于频繁（HTTP 429） */
+  tooManyRequests: "TOO_MANY_REQUESTS",
 } as const;

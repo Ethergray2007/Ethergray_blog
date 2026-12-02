@@ -18,7 +18,8 @@ import { POST_STATUS, type PostRow } from "../schema.ts";
 const MODIFIED_THRESHOLD_MS = 60 * 1000;
 
 /**
- * 保留原来的“一分钟内算同次发布”规则，否则刚发布后改错字就会改变首页排序。
+ * 保留「一分钟内算同次发布」规则：避免刚发布时因毫秒差就在页面上显示「更新于」。
+ * 注意：modDatetime 只用于展示「更新于」，不影响首页/列表/RSS 的排序（见 getSortedPosts.ts）。
  * 映射也供后台测试使用，因此允许输入草稿；公开状态由查询入口统一过滤。
  */
 export function toEntryData(row: Omit<PostRow, "body">) {

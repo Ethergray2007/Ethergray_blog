@@ -34,13 +34,15 @@ export function buildPostFeed(
   postPath: (post: FeedPost) => string
 ): Feed {
   const absolute = (path: string) => new URL(path, site.url).href;
-  // 不依赖传入顺序；Atom 的更新时间必须覆盖所有条目的最后修改时间。
+  /**
+   * 订阅源的整体更新时间与单条时间戳都固定取 pubDatetime：
+   * feed 库在 RSS 2.0 中把 item.date 写进 <pubDate>，在 Atom 中写进 <updated>。
+   * 用发布时间可以避免修一处错别字就让所有订阅者的阅读器把旧文重新弹成新文章。
+   */
   const updated = posts.length
     ? new Date(
         Math.max(
-          ...posts.map(post =>
-            new Date(post.data.modDatetime ?? post.data.pubDatetime).getTime()
-          )
+          ...posts.map(post => new Date(post.data.pubDatetime).getTime())
         )
       )
     : new Date();
@@ -57,13 +59,14 @@ export function buildPostFeed(
   });
   for (const post of posts) {
     const url = absolute(postPath(post));
+    const publishedAt = new Date(post.data.pubDatetime);
     feed.addItem({
       id: url,
       link: url,
       title: post.data.title,
       description: post.data.description,
-      date: new Date(post.data.modDatetime ?? post.data.pubDatetime),
-      published: new Date(post.data.pubDatetime),
+      date: publishedAt,
+      published: publishedAt,
       category: post.data.tags.map(term => ({ term })),
     });
   }

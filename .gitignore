@@ -103,3 +103,6 @@ code-review/
 # 而且 team.json 动辄 70 KB 以上，多来几轮评审就更大。
 .agent-teams/
 
+# 数据库导出备份目录（npm run posts:export 默认输出位置）
+backups/
+
