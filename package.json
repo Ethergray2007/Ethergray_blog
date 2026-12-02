@@ -20,6 +20,8 @@
     "db:setup": "node scripts/db-setup.ts",
     "posts:import": "node --env-file-if-exists=.env scripts/import-posts.ts",
     "posts:export": "node --env-file-if-exists=.env scripts/export-posts.ts",
+    "notes:import": "node --env-file-if-exists=.env scripts/import-notes.ts",
+    "notes:export": "node --env-file-if-exists=.env scripts/export-notes.ts",
     "db:test": "node practice/tests/db.ts",
     "api:test": "node practice/tests/api.ts",
     "auth:test": "node practice/tests/auth.ts",

@@ -1,5 +1,6 @@
 ---
 import { listPublicPosts } from "@/lib/publicPosts";
+import { countPublicNotes } from "@/lib/publicNotes";
 import { setPublicCache, publicReadError } from "@/lib/publicCache";
 export const prerender = false;
 import { getCollection } from "astro:content";
@@ -17,7 +18,6 @@ import Hero from "@/components/Hero.astro";
 import { getSortedPosts } from "@/utils/getSortedPosts";
 import { getUniqueTags } from "@/utils/getUniqueTags";
 import { getFriends } from "@/utils/getFriends";
-import { getNotes } from "@/utils/getNotes";
 import { getProjects } from "@/utils/getProjects";
 import { getAssetPath } from "@/utils/withBase";
 import { useTranslations } from "@/i18n";
@@ -29,8 +29,12 @@ const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 
 let posts: Awaited<ReturnType<typeof listPublicPosts>>;
+let notesCount: number;
 try {
-  posts = await listPublicPosts();
+  [posts, notesCount] = await Promise.all([
+    listPublicPosts(),
+    countPublicNotes(),
+  ]);
 } catch (error) {
   return publicReadError("", error);
 }
@@ -41,20 +45,8 @@ const featuredPosts = sortedPosts.filter(({ data }) => data.featured);
 
 const recentPosts = sortedPosts.filter(({ data }) => !data.featured);
 
-/**
- * 阅读区后面的轻量内容导航。
- *
- * 数量全部来自**真实的内容集合**，不是写死的数字 ——
- * 所以加了文章、加了友链，这里会跟着变。
- *
- * 为什么要在这里再查一遍集合（「最近文章」用的是 posts）：
- * 这四个集合本来就各查各的，没有共用列表可比。
- * 而且 getUniqueTags / getFriends 这些函数已经处理好了
- * 排序、去重、过滤草稿，直接调用比自己在这里重写一遍可靠。
- */
-const [friendEntries, noteEntries, projectEntries] = await Promise.all([
+const [friendEntries, projectEntries] = await Promise.all([
   getCollection("friends"),
-  getCollection("notes"),
   getCollection("projects"),
 ]);
 
@@ -62,7 +54,7 @@ const browseItems = [
   {
     href: getRelativeLocaleUrl(locale, "notes"),
     label: t.nav.notes,
-    count: getNotes(noteEntries).length,
+    count: notesCount,
     icon: "M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z",
   },
   {

@@ -1,0 +1,451 @@
+---
+/**
+ * 后台说说管理  /admin/notes
+ * ============================================================
+ * 自包含：只依赖 AdminNav、adminApi.ts（notesApi / mediaApi）与 i18n。
+ * 顶部提供极简快发框（支持 Markdown + 直接粘贴/拖拽图片），
+ * 下方列表支持就地编辑与删除。
+ *
+ * 想删掉这个页面？删除本文件并把 AdminNav 的 showNotes 设为 false。
+ * ============================================================
+ */
+import Layout from "@/layouts/Layout.astro";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+import AdminNav from "../_components/AdminNav.astro";
+
+export const prerender = false;
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+---
+
+<Layout title={`${t.admin.notesTitle} | ${config.site.title}`}>
+  <main class="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-12">
+    <AdminNav active="notes" />
+
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+      <h1 class="text-2xl font-bold">{t.admin.notesTitle}</h1>
+      <a
+        href="/notes"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="btn btn-ghost btn-sm"
+      >
+        {t.admin.viewPost}
+      </a>
+    </div>
+
+    {/* 极简快发卡片 */}
+    <form
+      id="note-form"
+      class="border-base-300 bg-base-100 rounded-box mb-8 flex flex-col gap-4 border p-5"
+    >
+      <div>
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <label class="label p-0" for="note-body">
+            <span class="label-text font-medium">{t.admin.notesTitle}</span>
+          </label>
+          <div>
+            <input
+              id="note-image-input"
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+              hidden
+            />
+            <button
+              id="note-upload-btn"
+              type="button"
+              class="btn btn-outline btn-xs"
+            >
+              {t.admin.insertImage}
+            </button>
+          </div>
+        </div>
+        <textarea
+          id="note-body"
+          rows="4"
+          placeholder={t.admin.noteBodyPlaceholder}
+          class="textarea textarea-bordered w-full font-mono text-base sm:text-sm"
+          required></textarea>
+      </div>
+
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <input
+          id="note-tags"
+          type="text"
+          placeholder={t.admin.noteTagsPlaceholder}
+          class="input input-bordered input-sm flex-1 text-base sm:text-sm"
+        />
+        <button id="note-submit" type="submit" class="btn btn-primary btn-sm">
+          {t.admin.notePublish}
+        </button>
+      </div>
+
+      <p
+        id="note-notice"
+        role="status"
+        aria-live="polite"
+        class="text-base-content-muted min-h-5 text-xs"
+      >
+      </p>
+    </form>
+
+    <p
+      id="notes-status"
+      role="status"
+      aria-live="polite"
+      class="text-center text-sm opacity-70"
+    >
+      {t.admin.loading}
+    </p>
+
+    <ul id="notes-list" class="space-y-4"></ul>
+  </main>
+</Layout>
+
+<script
+  type="application/json"
+  id="admin-notes-texts"
+  set:html={JSON.stringify({
+    loading: t.admin.loading,
+    empty: t.admin.noteEmpty,
+    publish: t.admin.notePublish,
+    publishing: t.admin.notePublishing,
+    published: t.admin.notePublished,
+    bodyRequired: t.admin.noteBodyRequired,
+    edit: t.admin.edit,
+    saveEdit: t.admin.noteSaveEdit,
+    cancelEdit: t.admin.noteCancelEdit,
+    delete: t.admin.deleteForever,
+    confirmDelete: t.admin.noteConfirmDelete,
+    deleted: t.admin.noteDeleted,
+    updated: t.admin.noteUpdated,
+    uploadingImage: t.admin.uploadingImage,
+    uploadImageFailed: t.admin.uploadImageFailed,
+    noteTagsPlaceholder: t.admin.noteTagsPlaceholder,
+  })}
+/>
+
+<script>
+  import {
+    mediaApi,
+    notesApi,
+    signOut,
+    NotLoggedInError,
+    type AdminNote,
+  } from "@/utils/adminApi";
+
+  const texts = JSON.parse(
+    document.querySelector<HTMLScriptElement>("#admin-notes-texts")
+      ?.textContent ?? "{}"
+  ) as Record<string, string>;
+
+  const form = document.querySelector<HTMLFormElement>("#note-form");
+  const bodyInput = document.querySelector<HTMLTextAreaElement>("#note-body");
+  const tagsInput = document.querySelector<HTMLInputElement>("#note-tags");
+  const submitBtn = document.querySelector<HTMLButtonElement>("#note-submit");
+  const noticeEl = document.querySelector<HTMLParagraphElement>("#note-notice");
+  const statusEl =
+    document.querySelector<HTMLParagraphElement>("#notes-status");
+  const listEl = document.querySelector<HTMLUListElement>("#notes-list");
+  const uploadBtn =
+    document.querySelector<HTMLButtonElement>("#note-upload-btn");
+  const fileInput =
+    document.querySelector<HTMLInputElement>("#note-image-input");
+  const logoutBtn = document.querySelector<HTMLButtonElement>("#logout");
+
+  let notes: AdminNote[] = [];
+  let editingId: number | null = null;
+
+  function parseTags(raw: string): string[] {
+    return [
+      ...new Set(
+        raw
+          .split(/[,，]/)
+          .map(tag => tag.trim())
+          .filter(tag => tag.length > 0)
+      ),
+    ];
+  }
+
+  function formatDate(iso: string): string {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime())
+      ? iso
+      : date.toLocaleString("zh-CN", {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+  }
+
+  function showNotice(text: string, isError = false): void {
+    if (!noticeEl) return;
+    noticeEl.textContent = text;
+    noticeEl.classList.toggle("text-error", isError);
+    noticeEl.classList.toggle("text-success", !isError && text.length > 0);
+  }
+
+  function renderNotes(): void {
+    if (!listEl || !statusEl) return;
+    listEl.replaceChildren();
+
+    if (notes.length === 0) {
+      statusEl.textContent = texts.empty ?? "";
+      statusEl.classList.remove("hidden");
+      return;
+    }
+
+    statusEl.classList.add("hidden");
+
+    for (const item of notes) {
+      const li = document.createElement("li");
+      li.className =
+        "border-base-300 bg-base-100 rounded-box border p-4 sm:p-5";
+
+      if (editingId === item.id) {
+        const editWrap = document.createElement("div");
+        editWrap.className = "flex flex-col gap-3";
+
+        const editBody = document.createElement("textarea");
+        editBody.rows = 4;
+        editBody.className =
+          "textarea textarea-bordered w-full font-mono text-base sm:text-sm";
+        editBody.value = item.body;
+
+        const editTags = document.createElement("input");
+        editTags.type = "text";
+        editTags.className =
+          "input input-bordered input-sm w-full text-base sm:text-sm";
+        editTags.placeholder = texts.noteTagsPlaceholder ?? "";
+        editTags.value = item.tags.join(", ");
+
+        const btnRow = document.createElement("div");
+        btnRow.className = "flex items-center justify-end gap-2";
+
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "btn btn-ghost btn-xs";
+        cancelBtn.textContent = texts.cancelEdit ?? "取消";
+        cancelBtn.addEventListener("click", () => {
+          editingId = null;
+          renderNotes();
+        });
+
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "btn btn-primary btn-xs";
+        saveBtn.textContent = texts.saveEdit ?? "保存";
+        saveBtn.addEventListener("click", async () => {
+          const nextBody = editBody.value.trim();
+          if (!nextBody) {
+            showNotice(texts.bodyRequired ?? "", true);
+            return;
+          }
+          saveBtn.disabled = true;
+          try {
+            const updated = await notesApi.update(item.id, {
+              body: nextBody,
+              tags: parseTags(editTags.value),
+            });
+            notes = notes.map(n => (n.id === item.id ? updated : n));
+            editingId = null;
+            renderNotes();
+            showNotice(texts.updated ?? "");
+          } catch (error) {
+            if (error instanceof NotLoggedInError) {
+              location.replace("/admin");
+              return;
+            }
+            saveBtn.disabled = false;
+            showNotice(
+              error instanceof Error ? error.message : "保存失败。",
+              true
+            );
+          }
+        });
+
+        btnRow.append(cancelBtn, saveBtn);
+        editWrap.append(editBody, editTags, btnRow);
+        li.append(editWrap);
+      } else {
+        const top = document.createElement("div");
+        top.className =
+          "mb-2 flex flex-wrap items-center justify-between gap-2";
+
+        const meta = document.createElement("div");
+        meta.className = "flex flex-wrap items-center gap-2";
+        const time = document.createElement("span");
+        time.className = "text-base-content-muted text-xs tabular-nums";
+        time.textContent = formatDate(item.publishedAt);
+        meta.append(time);
+
+        for (const tag of item.tags) {
+          const badge = document.createElement("span");
+          badge.className = "badge badge-ghost badge-sm";
+          badge.textContent = tag;
+          meta.append(badge);
+        }
+
+        const actions = document.createElement("div");
+        actions.className = "flex items-center gap-1";
+
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "btn btn-ghost btn-xs";
+        editBtn.textContent = texts.edit ?? "编辑";
+        editBtn.addEventListener("click", () => {
+          editingId = item.id;
+          renderNotes();
+        });
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn btn-ghost btn-xs text-error";
+        delBtn.textContent = texts.delete ?? "删除";
+        delBtn.addEventListener("click", async () => {
+          if (!confirm(texts.confirmDelete ?? "确定删除？")) return;
+          delBtn.disabled = true;
+          try {
+            await notesApi.remove(item.id);
+            notes = notes.filter(n => n.id !== item.id);
+            renderNotes();
+            showNotice(texts.deleted ?? "");
+          } catch (error) {
+            if (error instanceof NotLoggedInError) {
+              location.replace("/admin");
+              return;
+            }
+            delBtn.disabled = false;
+            showNotice(
+              error instanceof Error ? error.message : "删除失败。",
+              true
+            );
+          }
+        });
+
+        actions.append(editBtn, delBtn);
+        top.append(meta, actions);
+
+        const bodyPre = document.createElement("div");
+        bodyPre.className =
+          "text-base-content-strong text-sm leading-7 whitespace-pre-wrap";
+        bodyPre.textContent = item.body;
+
+        li.append(top, bodyPre);
+      }
+
+      listEl.append(li);
+    }
+  }
+
+  async function uploadImageIntoNote(file: File): Promise<void> {
+    if (!bodyInput) return;
+    showNotice(texts.uploadingImage ?? "");
+    try {
+      const uploaded = await mediaApi.upload(file);
+      const start = bodyInput.selectionStart ?? bodyInput.value.length;
+      const end = bodyInput.selectionEnd ?? bodyInput.value.length;
+      const snippet = `![image](${uploaded.url})`;
+      bodyInput.value = `${bodyInput.value.slice(0, start)}${snippet}${bodyInput.value.slice(end)}`;
+      bodyInput.focus();
+      showNotice("");
+    } catch (error) {
+      if (error instanceof NotLoggedInError) {
+        location.replace("/admin");
+        return;
+      }
+      showNotice(
+        error instanceof Error
+          ? error.message
+          : (texts.uploadImageFailed ?? ""),
+        true
+      );
+    }
+  }
+
+  form?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const body = (bodyInput?.value ?? "").trim();
+    if (!body) {
+      showNotice(texts.bodyRequired ?? "", true);
+      return;
+    }
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = texts.publishing ?? "";
+    }
+    showNotice("");
+
+    try {
+      const created = await notesApi.create({
+        body,
+        tags: parseTags(tagsInput?.value ?? ""),
+      });
+      notes = [created, ...notes];
+      if (bodyInput) bodyInput.value = "";
+      if (tagsInput) tagsInput.value = "";
+      renderNotes();
+      showNotice(texts.published ?? "");
+    } catch (error) {
+      if (error instanceof NotLoggedInError) {
+        location.replace("/admin");
+        return;
+      }
+      showNotice(error instanceof Error ? error.message : "发布失败。", true);
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = texts.publish ?? "";
+      }
+    }
+  });
+
+  uploadBtn?.addEventListener("click", () => fileInput?.click());
+  fileInput?.addEventListener("change", () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = "";
+    if (file) void uploadImageIntoNote(file);
+  });
+
+  bodyInput?.addEventListener("paste", event => {
+    const files = Array.from(event.clipboardData?.files ?? []).filter(file =>
+      file.type.startsWith("image/")
+    );
+    if (files.length === 0) return;
+    event.preventDefault();
+    for (const file of files) void uploadImageIntoNote(file);
+  });
+
+  logoutBtn?.addEventListener("click", async () => {
+    try {
+      await signOut();
+    } finally {
+      location.replace("/admin");
+    }
+  });
+
+  async function load(): Promise<void> {
+    try {
+      notes = await notesApi.list();
+      renderNotes();
+    } catch (error) {
+      if (error instanceof NotLoggedInError) {
+        location.replace("/admin");
+        return;
+      }
+      if (statusEl) {
+        statusEl.textContent =
+          error instanceof Error ? error.message : "加载失败。";
+        statusEl.classList.add("text-error");
+      }
+    }
+  }
+
+  void load();
+</script>

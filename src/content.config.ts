@@ -2,7 +2,7 @@ import { defineCollection } from "astro:content";
 import { z } from "astro/zod";
 import { glob } from "astro/loaders";
 
-// 文章改为请求时实时查库，统一入口见 src/lib/publicPosts.ts。
+// 文章与说说均已改为请求时实时查库（见 src/lib/publicPosts.ts 与 src/lib/publicNotes.ts）。
 
 /**
  * 友链
@@ -38,35 +38,6 @@ const friends = defineCollection({
     tags: z.array(z.string()).default([]),
     /** 排序用。数字小的排前面 */
     order: z.number().default(999),
-  }),
-});
-
-/**
- * 说说 / 碎片
- *
- * 和文章的区别只有一个：**短**。
- *   · 文章要标题、摘要、认真的结构 —— 写一篇要下决心
- *   · 说说就一两句话，随手记
- *
- * 调研过同圈子的 65 个博客，26% 有类似的东西（有的叫「说说」，
- * 有的叫「杂谈」「碎碎念」）。作用是降低记录的门槛：
- * 有些想法不值得写成一篇文章，但不记下来就忘了。
- *
- * 【为什么没有标题字段】
- * 因为它的价值就在于"不用想标题"。正文就是内容本身。
- * 这个限制是有意的 —— 一旦要填标题，人就会开始纠结，
- * 然后就不写了。
- */
-const notes = defineCollection({
-  loader: glob({ pattern: "**/[^_]*.md", base: "./src/content/notes" }),
-  schema: z.object({
-    /** 发布时间 */
-    date: z.date(),
-    /**
-     * 可选：给这条说说加个话题。
-     * 用数组是为了以后可能做筛选，现在只是显示出来。
-     */
-    tags: z.array(z.string()).default([]),
   }),
 });
 
@@ -117,4 +88,4 @@ const projects = defineCollection({
  *
  * 以后想用 Markdown 管理「关于」这类页面，再加回来即可。
  */
-export const collections = { friends, notes, projects };
+export const collections = { friends, projects };

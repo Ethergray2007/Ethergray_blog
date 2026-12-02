@@ -1,167 +1,170 @@
 /**
- * 说说排序测试
+ * 说说动态化测试：纯排序 + 数据库 CRUD + 幂等导入 + /api/notes 权限与增删改查
  * ============================================================
- * 测的是 src/utils/getNotes.ts 的排序和时间兜底逻辑。
- *
- * 【为什么值得测】
- * 说说页是"时间线"，顺序错了会让人以为内容有问题，
- * 但页面本身能正常打开，所以很容易一直没发现。
+ * 使用 PGlite 内存库与替身鉴权，不碰线上数据。
  *
  * 跑法：
  *   npm run notes:test
  * ============================================================
  */
+import assert from "node:assert/strict";
+
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+
+import type { Db } from "../../src/db/client.ts";
+import { applyMigrations } from "../../src/db/migrate-for-test.ts";
+import { importNoteIdempotent } from "../../src/db/repositories/notes.ts";
+import * as schema from "../../src/db/schema.ts";
+import { createMemoryMediaStore } from "../../src/lib/mediaStore.ts";
+import {
+  countPublicNotes,
+  listPublicNotes,
+} from "../../src/lib/publicNotes.ts";
+import type { ResolveUser } from "../../src/pages/api/_routes/auth.ts";
+import { createApi } from "../../src/pages/api/_routes/index.ts";
+import { getNotes, getNoteTags } from "../../src/utils/getNotes.ts";
 
 let passed = 0;
-const failed: string[] = [];
 
-function check(name: string, ok: boolean, detail = "") {
-  if (ok) {
-    passed++;
-    console.log(`  ✅ ${name}`);
-  } else {
-    failed.push(name);
-    console.log(`  ❌ ${name}${detail ? `\n       ${detail}` : ""}`);
-  }
+async function check(name: string, run: () => Promise<void> | void) {
+  await run();
+  passed++;
+  console.log(`  ✅ ${name}`);
 }
 
-const { getNotes } = await import("../../src/utils/getNotes.ts");
+/* ==================================================================
+ * 1. 纯排序与标签聚合
+ * ================================================================ */
+await check("按发布时间倒序排列，同时间按 id 稳定兜底且不修改原数组", () => {
+  const input = [
+    { id: 2, publishedAt: new Date("2026-09-25T10:00:00+08:00"), tags: ["A"] },
+    { id: 3, publishedAt: new Date("2026-09-30T21:20:00+08:00"), tags: ["B"] },
+    { id: 1, publishedAt: new Date("2026-09-30T21:20:00+08:00"), tags: ["A"] },
+  ];
+  const sorted = getNotes(input);
+  assert.deepEqual(
+    sorted.map(n => n.id),
+    [1, 3, 2]
+  );
+  assert.deepEqual(
+    input.map(n => n.id),
+    [2, 3, 1]
+  );
+  assert.deepEqual(getNoteTags(input), [
+    { tag: "A", count: 2 },
+    { tag: "B", count: 1 },
+  ]);
+});
 
-/** 造一条说说。getNotes 只用到 id / rendered / data 三处 */
-function note(id: string, date: string, tags: string[] = [], html = "") {
+/* ==================================================================
+ * 2. PGlite 仓库、公开数据与 /api/notes 权限集成测试
+ * ================================================================ */
+const client = new PGlite();
+const db = drizzle(client, { schema }) as unknown as Db;
+await applyMigrations(client);
+
+const alwaysLoggedIn: ResolveUser = async () => ({
+  id: "owner",
+  username: "ethergray",
+});
+const neverLoggedIn: ResolveUser = async () => null;
+const authedApp = createApi(db, alwaysLoggedIn, createMemoryMediaStore());
+const anonApp = createApi(db, neverLoggedIn, createMemoryMediaStore());
+
+async function req(
+  app: { handle: (r: Request) => Promise<Response> },
+  method: string,
+  path: string,
+  body?: unknown
+) {
+  const res = await app.handle(
+    new Request(`http://localhost${path}`, {
+      method,
+      headers: body === undefined ? {} : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  );
   return {
-    id,
-    rendered: { html },
-    data: { date: new Date(date), tags },
-  } as never;
+    status: res.status,
+    body: (await res.json().catch(() => null)) as Record<string, unknown> | null,
+  };
 }
 
-/* ==================================================================
- * 1. 排序
- * ================================================================ */
-console.log("\n=== 1. 时间倒序 ===");
+try {
+  await check("未登录访问 /api/notes 全部读写接口均返回 401", async () => {
+    assert.equal((await req(anonApp, "GET", "/api/notes")).status, 401);
+    assert.equal(
+      (await req(anonApp, "POST", "/api/notes", { body: "偷偷发" })).status,
+      401
+    );
+    assert.equal(
+      (await req(anonApp, "PATCH", "/api/notes/1", { body: "偷偷改" })).status,
+      401
+    );
+    assert.equal((await req(anonApp, "DELETE", "/api/notes/1")).status, 401);
+  });
 
-const sorted = getNotes([
-  note("b", "2026-09-25T10:00:00+08:00"),
-  note("c", "2026-09-30T21:20:00+08:00"),
-  note("a", "2026-01-01T00:00:00+08:00"),
-]);
+  await check("幂等导入同一条说说两次只生成一条记录", async () => {
+    const seed = {
+      publishedAt: new Date("2026-09-25T10:30:00+08:00"),
+      tags: ["开始"],
+      body: "第一条历史说说",
+    };
+    const first = await importNoteIdempotent(db, seed);
+    const second = await importNoteIdempotent(db, seed);
+    assert.equal(first.created, true);
+    assert.equal(second.created, false);
+    assert.equal(await countPublicNotes(db), 1);
+  });
 
-check(
-  "最新的排在最前面",
-  sorted.map(n => n.id).join(",") === "c,b,a",
-  sorted.map(n => n.id).join(",")
-);
+  await check("已登录完成说说的发布、标签筛选、编辑与删除闭环", async () => {
+    assert.equal(
+      (await req(authedApp, "POST", "/api/notes", { body: "   " })).status,
+      422
+    );
 
-/**
- * 这条是真正要防的：两条说说时间完全相同时，
- * 没有第二排序键的话顺序会不确定 ——
- * 表现是页面每次构建后顺序可能变，很难查。
- */
-const sameTime = getNotes([
-  note("zebra", "2026-09-30T10:00:00+08:00"),
-  note("apple", "2026-09-30T10:00:00+08:00"),
-  note("mango", "2026-09-30T10:00:00+08:00"),
-]);
+    const created = await req(authedApp, "POST", "/api/notes", {
+      body: "实时发布的**动态说说**",
+      tags: ["开发", "开发", " 博客 "],
+    });
+    assert.equal(created.status, 201);
+    const createdNote = created.body?.note as {
+      id: number;
+      tags: string[];
+      body: string;
+    };
+    assert.deepEqual(createdNote.tags, ["开发", "博客"]);
+    assert.equal(await countPublicNotes(db), 2);
 
-check(
-  "时间相同时按 id 排序（顺序稳定）",
-  sameTime.map(n => n.id).join(",") === "apple,mango,zebra",
-  sameTime.map(n => n.id).join(",")
-);
+    const tagged = await listPublicNotes({ tag: "博客" }, db);
+    assert.equal(tagged.length, 1);
+    assert.equal(tagged[0]!.id, createdNote.id);
 
-/** 输入顺序不同，输出必须一致 */
-const once = getNotes([note("x", "2026-09-30T10:00:00+08:00"), note("y", "2026-09-30T11:00:00+08:00")]);
-const twice = getNotes([note("y", "2026-09-30T11:00:00+08:00"), note("x", "2026-09-30T10:00:00+08:00")]);
-check(
-  "输入顺序不影响输出顺序",
-  once.map(n => n.id).join(",") === twice.map(n => n.id).join(",")
-);
+    const patched = await req(
+      authedApp,
+      "PATCH",
+      `/api/notes/${createdNote.id}`,
+      { body: "已修改后的说说正文" }
+    );
+    assert.equal(patched.status, 200);
+    assert.equal(
+      (patched.body?.note as { body: string }).body,
+      "已修改后的说说正文"
+    );
 
-/* ==================================================================
- * 2. 时区
- * ================================================================ */
-console.log("\n=== 2. 时区处理 ===");
+    assert.equal(
+      (await req(authedApp, "DELETE", `/api/notes/${createdNote.id}`)).status,
+      200
+    );
+    assert.equal(await countPublicNotes(db), 1);
+    assert.equal(
+      (await req(authedApp, "DELETE", `/api/notes/${createdNote.id}`)).status,
+      404
+    );
+  });
 
-/**
- * 带 +08:00 的时间在别的时区解析会变成不同的绝对时刻。
- * 这条测试确认我们比的是绝对时间（毫秒），不是字面字符串。
- */
-const timezoneSort = getNotes([
-  // 北京时间 9/30 08:00 = UTC 9/30 00:00
-  note("beijing", "2026-09-30T08:00:00+08:00"),
-  // UTC 9/30 06:00 = 北京时间 9/30 14:00（更晚）
-  note("utc", "2026-09-30T06:00:00Z"),
-]);
-
-check(
-  "跨时区比较用的是绝对时间",
-  timezoneSort[0].id === "utc",
-  `实际顺序: ${timezoneSort.map(n => n.id).join(",")}`
-);
-
-/* ==================================================================
- * 3. 返回的是原始条目
- * ================================================================ */
-console.log("\n=== 3. 返回的是原始条目 ===");
-
-const one = getNotes([
-  note("a", "2026-09-30T10:00:00+08:00", ["博客", "开发"], "<p>正文</p>"),
-])[0];
-
-check("id 是对的", one.id === "a");
-check("tags 在 data 上", one.data.tags.join(",") === "博客,开发");
-check("date 是 Date 对象", one.data.date instanceof Date);
-
-/**
- * 排序函数不应该改动传进来的数组（`sort()` 是原地排序的）。
- * 这条防的是"页面里 getCollection 的结果被悄悄改乱"。
- */
-const input = [
-  note("b", "2026-09-25T10:00:00+08:00"),
-  note("c", "2026-09-30T21:20:00+08:00"),
-];
-const inputIdsBefore = input.map(n => n.id).join(",");
-getNotes(input);
-check(
-  "不改动传进来的数组",
-  input.map(n => n.id).join(",") === inputIdsBefore,
-  `${inputIdsBefore} → ${input.map(n => n.id).join(",")}`
-);
-
-/* ==================================================================
- * 4. 边界情况
- * ================================================================ */
-console.log("\n=== 4. 边界情况 ===");
-
-check("空数组不报错", getNotes([]).length === 0);
-
-const noTags = getNotes([note("a", "2026-09-30T10:00:00+08:00")])[0];
-check(
-  "没写 tags 时是空数组（不是 undefined）",
-  Array.isArray(noTags.data.tags) && noTags.data.tags.length === 0
-);
-
-/**
- * 正文不在这里处理了。
- *
- * 原来 getNotes 会去读 entry.rendered.html，而它只对 .md 存在
- * （.mdx 走延迟渲染，没这个字段），于是"放个 .mdx 进来会静默渲染成空白"。
- * 现在正文由页面用 Astro 的 `await render(entry)` + <Content /> 渲染，
- * 两种格式都支持 —— 所以这里没有"渲染"相关的断言可测了，
- * 这是重构的目的，不是漏测。
- */
-
-/* ==================================================================
- * 汇总
- * ================================================================ */
-console.log(`\n${"=".repeat(52)}`);
-console.log(`通过 ${passed} 项，失败 ${failed.length} 项`);
-
-if (failed.length > 0) {
-  console.log("\n失败的项：");
-  for (const name of failed) console.log(`  · ${name}`);
-  process.exit(1);
+  console.log(`\n🎉 说说动态化测试：${passed} 项通过。`);
+} finally {
+  await client.close();
 }
-
-console.log("🎉 说说排序正常");

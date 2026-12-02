@@ -2,20 +2,14 @@
 /**
  * 说说 / 碎片  /notes
  * ============================================================
- * 自包含：只依赖 src/utils/getNotes.ts 和内容集合 src/content/notes/。
+ * 已从静态 Markdown 集合迁入 Neon 数据库（notes 表），实时按需渲染并享 30 秒 CDN 缓存，
+ * 配合 /admin/notes 随时快发、编辑或删除，不再触发整站构建。
  *
  * 想删掉这个页面？
- *   照 src/utils/getNotes.ts 文件头写的 6 步做。
- *
- * 【和文章列表的区别】
- * 文章列表是"目录"：标题 + 摘要 + 链接，点进去看全文。
- * 这里是"时间线"：内容直接摊开，不用点进去 —— 因为每条都很短。
- *
- * 这个区别决定了排版：文章用卡片，说说用一条一条的列表加时间轴。
+ *   删掉本文件、src/lib/publicNotes.ts、src/db/repositories/notes.ts、
+ *   src/pages/api/_routes/notes.ts 与 src/pages/admin/notes/，再移除首页与导航入口。
  * ============================================================
  */
-import { getCollection, render } from "astro:content";
-
 import Layout from "@/layouts/Layout.astro";
 import Header from "@/components/Header.astro";
 import Breadcrumb from "@/components/Breadcrumb.astro";
@@ -23,32 +17,48 @@ import Footer from "@/components/Footer.astro";
 import Main from "@/components/Main.astro";
 import Datetime from "@/components/Datetime.astro";
 
-import { getNotes } from "@/utils/getNotes";
+import { renderPostMarkdown } from "@/lib/postMarkdown";
+import { publicReadError, setPublicCache } from "@/lib/publicCache";
+import { listPublicNotes } from "@/lib/publicNotes";
+import { getNotes, getNoteTags } from "@/utils/getNotes";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
+
+export const prerender = false;
 
 const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 
-const entries = await getCollection("notes");
+const selectedTag = (Astro.url.searchParams.get("tag") ?? "").trim();
 
-/**
- * 正文交给 Astro 渲染：`render(entry)` 返回 <Content /> 组件。
- *
- * 为什么不是读 entry.rendered.html 再 set:html：
- *   rendered 只对 .md 存在（.mdx 走延迟渲染，没有这个字段），
- *   用它就等于"只支持 .md，放了 .mdx 会静默渲染成空白"。
- *   这里是 Astro 官方给集合条目的渲染方式，两种格式都能用。
- *
- * 用 Promise.all 是因为要在模板里直接 <Content />，
- * 不能把 await 留在渲染循环里。
- */
-const notes = await Promise.all(
-  getNotes(entries).map(async entry => ({
-    entry,
-    Content: (await render(entry)).Content,
-  }))
-);
+let allNotes;
+try {
+  allNotes = getNotes(await listPublicNotes());
+} catch (error) {
+  return publicReadError("", error);
+}
+
+setPublicCache(Astro.response.headers);
+
+const tagStats = getNoteTags(allNotes);
+const visibleNotes = selectedTag
+  ? allNotes.filter(item => item.tags.includes(selectedTag))
+  : allNotes;
+
+let renderedNotes: Array<{
+  note: (typeof visibleNotes)[number];
+  html: string;
+}>;
+try {
+  renderedNotes = await Promise.all(
+    visibleNotes.map(async note => ({
+      note,
+      html: (await renderPostMarkdown(note.body)).html,
+    }))
+  );
+} catch (error) {
+  return publicReadError("", error);
+}
 ---
 
 <Layout
@@ -59,41 +69,67 @@ const notes = await Promise.all(
   <Breadcrumb />
   <Main pageTitle={t.pages.notesTitle} pageDesc={t.pages.notesDesc}>
     {
-      notes.length === 0 ? (
-        <p class="text-base-content-muted">{t.notes.empty}</p>
+      tagStats.length > 0 && (
+        <div class="mb-7 flex flex-wrap gap-2">
+          <a
+            href="/notes"
+            class:list={[
+              "btn btn-xs",
+              !selectedTag ? "btn-primary" : "btn-outline",
+            ]}
+            aria-current={!selectedTag ? "page" : undefined}
+          >
+            {t.notes.allTags} ({allNotes.length})
+          </a>
+          {tagStats.map(item => (
+            <a
+              href={`/notes?tag=${encodeURIComponent(item.tag)}`}
+              class:list={[
+                "btn btn-xs",
+                selectedTag === item.tag ? "btn-primary" : "btn-outline",
+              ]}
+              aria-current={selectedTag === item.tag ? "page" : undefined}
+            >
+              #{item.tag} ({item.count})
+            </a>
+          ))}
+        </div>
+      )
+    }
+
+    {
+      renderedNotes.length === 0 ? (
+        <p class="text-base-content-muted">
+          {selectedTag ? t.notes.emptyForTag : t.notes.empty}
+        </p>
       ) : (
-        /*
-          时间轴排版：左边一条竖线，每条一个小圆点。
-          用 border-l 画线、绝对定位放圆点，不引入任何依赖。
-        */
         <ol class="border-base-300 ml-2 border-l">
-          {notes.map(({ entry, Content }) => (
+          {renderedNotes.map(({ note, html }) => (
             <li class="relative pb-10 pl-6 last:pb-0">
-              {/* 时间轴上的小圆点 */}
               <span
-                class="bg-base-100 border-primary/60 absolute -left-[5px] mt-1.5 size-[10px] rounded-full border-2 shadow-[0_0_0_2px_rgba(214,51,108,0.10)]"
+                class="bg-base-100 border-primary/60 absolute -left-[5px] mt-1.5 size-[10px] rounded-full border-2"
                 aria-hidden="true"
               />
 
-              <div class="border-base-300 bg-base-100/80 rounded-[1.25rem] border p-4 shadow-[0_12px_32px_rgba(15,23,42,0.04)] sm:p-5">
+              <div class="border-base-300 bg-base-100/80 rounded-box border p-4 sm:p-5">
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <Datetime
-                    pubDatetime={entry.data.date}
+                    pubDatetime={note.publishedAt}
                     timezone={config.site.timezone}
                     size="sm"
                   />
-                  {entry.data.tags.map(tag => (
-                    <span class="badge badge-ghost badge-sm">{tag}</span>
+                  {note.tags.map(tag => (
+                    <a
+                      href={`/notes?tag=${encodeURIComponent(tag)}`}
+                      class="badge badge-ghost badge-sm hover:badge-primary transition-colors"
+                    >
+                      {tag}
+                    </a>
                   ))}
                 </div>
 
-                {/*
-                  正文用 Astro 的 <Content /> 渲染（见上面 render 那段注释）。
-                  内容是我们自己写的 Markdown，不是用户输入 ——
-                  但即使是自己写的，走框架的渲染也比手写 innerHTML 少一类坑。
-                */}
-                <div class="prose prose-sm sm:prose-base dark:prose-invert mt-3 max-w-2xl">
-                  <Content />
+                <div class="app-prose prose-sm sm:prose-base mt-3 max-w-2xl">
+                  <Fragment set:html={html} />
                 </div>
               </div>
             </li>

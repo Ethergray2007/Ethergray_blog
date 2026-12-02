@@ -21,7 +21,7 @@ type Props = {
   showLogout?: boolean;
 };
 
-const { active, showNotes = false, showLogout = true } = Astro.props;
+const { active, showNotes = true, showLogout = true } = Astro.props;
 const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 ---
