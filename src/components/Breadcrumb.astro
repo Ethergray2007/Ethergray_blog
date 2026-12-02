@@ -1,33 +1,29 @@
 ---
 import { getRelativeLocaleUrl } from "astro:i18n";
 
+import { buildBreadcrumbItems } from "@/utils/breadcrumb";
 import { stripBase, stripLocale } from "@/utils/withBase";
 import { tplStr, useTranslations } from "@/i18n";
 import config from "@/config";
+
+type Props = {
+  /** 文章详情页使用的轻量模式：只渲染可点击的「首页 / 文章」，紧贴文章标题上方 */
+  articleMode?: boolean;
+  /** 允许调用方覆盖外层边距（例如嵌入文章标题区内部） */
+  class?: string;
+};
+
+const { articleMode = false, class: className } = Astro.props;
 
 const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 
 const pathWithoutBase = stripBase(Astro.url.pathname).replace(/\/+$/, "");
-
 const currentUrlPath = stripLocale(pathWithoutBase, locale);
-
-const breadcrumbList = currentUrlPath.split("/").slice(1).filter(Boolean);
-
-const decodeSegment = (value: string) => {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-};
 
 /**
  * 网址第一段 → 显示名。
- *
- * 查不到就原样显示那一段（会露出英文 slug），所以**每加一个顶级页面
- * 都要在这里补一行**，否则面包屑会出现「首页 / friends」这种半截翻译。
- * （/friends、/notes、/projects 就是这么漏掉的。）
+ * 每新增一个顶级页面都在这里补一行，避免面包屑露出英文 slug。
  */
 const navLabels: Record<string, string> = {
   posts: t.nav.posts,
@@ -43,69 +39,50 @@ const navLabels: Record<string, string> = {
   rss: t.nav.rss,
 };
 
-/**
- * 页码文案用的占位符写法（和页脚版权行同一套）。
- *
- * 语言文件里存的是「第 {{n}} 页」这样的整句，而不是「第」这种半截词 ——
- * 否则中文会渲染成「文章 (第 1)」，少一个「页」字。
- * 顺带也不需要再 .toLowerCase() 迁就英文的 "Page"。
- */
-if (breadcrumbList[0] === "posts") {
-  breadcrumbList.splice(
-    0,
-    2,
-    `${t.nav.posts} (${tplStr(t.pagination.page, {
-      n: breadcrumbList[1] || 1,
-    })})`
-  );
-}
-
-if (breadcrumbList[0] === "tags" && !isNaN(Number(breadcrumbList[2]))) {
-  breadcrumbList.splice(
-    1,
-    3,
-    `${decodeSegment(breadcrumbList[1])} ${
-      Number(breadcrumbList[2]) === 1
-        ? ""
-        : `(${tplStr(t.pagination.page, { n: breadcrumbList[2] })})`
-    }`
-  );
-}
+const items = buildBreadcrumbItems({
+  currentUrlPath,
+  labels: navLabels,
+  formatPage: n => tplStr(t.pagination.page, { n }),
+  resolveHref: path => getRelativeLocaleUrl(locale, path),
+  articleMode,
+});
 ---
 
 <nav
-  class="breadcrumbs app-layout mt-6 mb-2 text-sm"
+  class:list={[
+    "breadcrumbs text-sm",
+    articleMode ? "mb-4 p-0" : "app-layout mt-6 mb-2",
+    className,
+  ]}
   aria-label={t.a11y.breadcrumb}
 >
   <ul>
-    <!-- Home -->
     <li>
-      <a href={getRelativeLocaleUrl(locale, "")} class="link link-hover">
+      <a
+        href={getRelativeLocaleUrl(locale, "")}
+        class="link link-hover text-base-content-muted hover:text-primary"
+      >
         {t.nav.home}
       </a>
     </li>
 
     {
-      breadcrumbList.map((breadcrumb, index) => {
-        const isLast = index + 1 === breadcrumbList.length;
-
-        return isLast ? (
-          <li>
-            <span class="opacity-70" aria-current="page">
-              {navLabels[breadcrumb] ?? decodeSegment(breadcrumb)}
-            </span>
-          </li>
-        ) : (
-          <li>
+      items.map(item => (
+        <li>
+          {item.href ? (
             <a
-              href={getRelativeLocaleUrl(locale, breadcrumb)}
-              class="link link-hover"
+              href={item.href}
+              class="link link-hover text-base-content-muted hover:text-primary"
             >
-              {navLabels[breadcrumb] ?? decodeSegment(breadcrumb)}
+              {item.label}
             </a>
-          </li>
-        );
-      })
+          ) : (
+            <span class="text-base-content-muted" aria-current="page">
+              {item.label}
+            </span>
+          )}
+        </li>
+      ))
     }
   </ul>
 </nav>

@@ -7,6 +7,7 @@ import { getAssetPath } from "@/utils/withBase";
 import config from "@/config";
 
 import BackToTop from "@/components/BackToTop.astro";
+import ToastHost from "@/components/ToastHost.astro";
 
 import "@/styles/global.css";
 
@@ -254,6 +255,7 @@ const atomHref = getAssetPath("atom.xml");
           包含块，按钮就不再相对视口定位。理由见组件文件头。
         */}
         {showBackToTop && <BackToTop />}
+        <ToastHost />
 
         <script>import "@/scripts/theme";</script>
       </body>

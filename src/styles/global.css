@@ -73,19 +73,110 @@
   }
 
   * {
-    @apply border-border outline-accent/75;
+    @apply border-border outline-primary/75;
     scrollbar-width: auto;
     scrollbar-color: var(--color-muted) transparent;
   }
 
+  /*
+   * 全站焦点环统一使用站点主色实线（primary），不再沿用旧模板残留的
+   * outline-accent（青绿色）与 outline-dashed，保证键盘焦点与全站视觉语言一致。
+   * touch-action: manipulation 消除移动端双击缩放等待，点击反馈更干脆。
+   */
   a,
-  button {
-    @apply outline-accent outline-offset-1 focus-visible:no-underline focus-visible:outline-2 focus-visible:outline-dashed;
+  button,
+  summary,
+  input,
+  textarea,
+  select {
+    touch-action: manipulation;
+  }
+
+  a,
+  button,
+  summary {
+    @apply outline-primary outline-offset-2 focus-visible:no-underline focus-visible:outline-2 focus-visible:outline-solid;
   }
 
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
+  }
+}
+
+/*
+ * 原生 <dialog> 顶层轻量过渡基类（命令面板 / 移动端目录抽屉 / 后台确认弹窗共用）
+ * ============================================================
+ * 【遵循现代顶层动画规范】
+ *   · 使用独立声明 `transition-behavior: allow-discrete`（不写进 shorthand，
+ *     否则旧浏览器会整行丢弃 transition）
+ *   · 过渡属性包含 display 与 overlay，保证退出时留在顶层播完再消失
+ *   · 位移/缩放仅在 prefers-reduced-motion: no-preference 下生效，
+ *     减弱动效偏好下退化为极短淡入淡出
+ * ============================================================
+ */
+dialog.ux-dialog {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+}
+
+dialog.ux-dialog::backdrop {
+  background-color: rgb(10 12 20 / 0);
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.ux-dialog[open] {
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+dialog.ux-dialog[open]::backdrop {
+  background-color: rgb(10 12 20 / 0.48);
+
+  @starting-style {
+    background-color: rgb(10 12 20 / 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.ux-dialog:not(.ux-dialog--sheet) {
+    transform: translateY(-0.5rem) scale(0.98);
+  }
+
+  dialog.ux-dialog[open]:not(.ux-dialog--sheet) {
+    transform: translateY(0) scale(1);
+
+    @starting-style {
+      transform: translateY(-0.5rem) scale(0.98);
+    }
+  }
+
+  dialog.ux-dialog.ux-dialog--sheet {
+    transform: translateY(1.25rem);
+  }
+
+  dialog.ux-dialog.ux-dialog--sheet[open] {
+    transform: translateY(0);
+
+    @starting-style {
+      transform: translateY(1.25rem);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.ux-dialog,
+  dialog.ux-dialog::backdrop {
+    transition-duration: 0.08s;
   }
 }
 

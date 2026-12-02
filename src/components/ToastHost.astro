@@ -1,0 +1,320 @@
+---
+/**
+ * 全局轻量提示宿主（ToastHost）
+ * ============================================================
+ * 自包含模块：只依赖 src/utils/toast.ts 与 i18n。
+ * 承接全站非阻断型轻反馈（复制成功、切换主题、点赞反馈、后台保存等）。
+ *
+ * 【为什么只保留一条可见胶囊，而不是无限堆叠】
+ * 个人博客的轻反馈多为高频低侵入操作（复制/点赞/保存），
+ * 覆盖更新单条胶囊能保持视口干净、不遮挡正文和底部操作栏，
+ * 同时每条反馈都在触发处保留原位状态，不把唯一信息藏进瞬时浮层。
+ *
+ * 【无障碍与顶层处理】
+ *   · 容器具名 region + 常驻 aria-live="polite" 区域，VoiceOver 防重复吞报
+ *   · 支持原生 popover="manual" 时提升至顶层，否则自动退回 fixed 定位
+ *   · 悬停或焦点移入关闭按钮时暂停自动消失；有模态框打开时避免背景干扰
+ *
+ * 想删掉？
+ *   1. 删掉本文件与 src/utils/toast.ts
+ *   2. 删掉 src/layouts/Layout.astro 里的 import 与 <ToastHost /> 两行
+ * ============================================================
+ */
+import IconX from "@/assets/icons/IconX.svg";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+---
+
+<div
+  id="toast-region"
+  role="region"
+  aria-label={t.a11y.notifications}
+  class="toast-region"
+>
+  <div id="toast-live" role="status" aria-live="polite" class="sr-only"></div>
+
+  <div id="toast-pill" class="toast-pill" data-tone="info" hidden>
+    <span class="toast-pill__dot" aria-hidden="true"></span>
+    <span id="toast-message" class="toast-pill__text"></span>
+    <button
+      id="toast-dismiss"
+      type="button"
+      class="toast-pill__close"
+      aria-label={t.a11y.dismissNotification}
+    >
+      <IconX class="size-3.5" aria-hidden="true" />
+    </button>
+  </div>
+</div>
+
+<style>
+  .toast-region {
+    pointer-events: none;
+  }
+
+  .toast-pill {
+    position: fixed;
+    inset-inline: 0;
+    inset-block-start: auto;
+    inset-block-end: max(1.5rem, calc(env(safe-area-inset-bottom) + 0.75rem));
+    margin-inline: auto;
+    z-index: 60;
+    width: fit-content;
+    max-width: min(26rem, calc(100vw - 2rem));
+
+    display: inline-flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.625rem 0.75rem 0.625rem 0.875rem;
+    border-radius: 999px;
+    border: 1px solid var(--color-base-300);
+    background-color: color-mix(
+      in oklab,
+      var(--color-base-100) 94%,
+      transparent
+    );
+    color: var(--color-base-content);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    box-shadow:
+      0 10px 28px rgb(10 12 20 / 0.14),
+      0 2px 6px rgb(10 12 20 / 0.08);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    pointer-events: auto;
+
+    opacity: 0;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 0.2s;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-behavior: allow-discrete;
+  }
+
+  .toast-pill[hidden] {
+    display: none;
+  }
+
+  .toast-pill.is-open,
+  .toast-pill:popover-open {
+    opacity: 1;
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .toast-pill {
+      transform: translateY(0.5rem);
+    }
+
+    .toast-pill.is-open,
+    .toast-pill:popover-open {
+      transform: translateY(0);
+
+      @starting-style {
+        transform: translateY(0.5rem);
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .toast-pill {
+      transition-duration: 0.08s;
+    }
+  }
+
+  :global([data-theme="dark"]) .toast-pill {
+    box-shadow:
+      0 12px 32px rgb(0 0 0 / 0.45),
+      0 2px 8px rgb(0 0 0 / 0.3);
+  }
+
+  .toast-pill__dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background-color: var(--color-primary);
+  }
+
+  .toast-pill[data-tone="success"] .toast-pill__dot {
+    background-color: var(--color-success);
+  }
+
+  .toast-pill[data-tone="error"] .toast-pill__dot {
+    background-color: var(--color-error);
+  }
+
+  .toast-pill__text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .toast-pill__close {
+    display: grid;
+    place-items: center;
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    flex-shrink: 0;
+    border-radius: 999px;
+    color: var(--text-muted);
+    transition:
+      color 0.15s ease,
+      background-color 0.15s ease;
+  }
+
+  .toast-pill__close:hover {
+    color: var(--color-base-content);
+    background-color: color-mix(
+      in oklab,
+      var(--color-base-content) 8%,
+      transparent
+    );
+  }
+</style>
+
+<script>
+  import { TOAST_EVENT_NAME, type ToastDetail } from "@/utils/toast";
+
+  declare global {
+    interface Window {
+      __toastHandler?: (event: Event) => void;
+    }
+  }
+
+  let hideTimer: number | undefined;
+  let remainingMs = 0;
+  let timerStartedAt = 0;
+  let paused = false;
+  let lastAnnounced = "";
+  let triggerBeforeFocus: HTMLElement | null = null;
+
+  function supportsManualPopover(el: HTMLElement): boolean {
+    return (
+      Object.hasOwn(HTMLElement.prototype, "popover") &&
+      typeof el.showPopover === "function" &&
+      typeof el.hidePopover === "function"
+    );
+  }
+
+  function initToastHost(): void {
+    const pill = document.getElementById("toast-pill");
+    const messageEl = document.getElementById("toast-message");
+    const liveEl = document.getElementById("toast-live");
+    const closeBtn = document.getElementById("toast-dismiss");
+    if (!pill || !messageEl || !liveEl || !closeBtn) return;
+
+    const usePopover = supportsManualPopover(pill);
+    if (usePopover && !pill.hasAttribute("popover")) {
+      pill.setAttribute("popover", "manual");
+    }
+
+    const hide = (restoreFocus = false) => {
+      window.clearTimeout(hideTimer);
+      hideTimer = undefined;
+      paused = false;
+      pill.classList.remove("is-open");
+
+      if (usePopover) {
+        try {
+          if (pill.matches(":popover-open")) pill.hidePopover();
+        } catch {
+          // 忽略已卸载节点的 popover 异常
+        }
+      }
+      pill.hidden = true;
+
+      if (restoreFocus && triggerBeforeFocus?.isConnected) {
+        triggerBeforeFocus.focus({ preventScroll: true });
+      }
+      triggerBeforeFocus = null;
+    };
+
+    const scheduleHide = (ms: number) => {
+      window.clearTimeout(hideTimer);
+      remainingMs = Math.max(400, ms);
+      timerStartedAt = Date.now();
+      hideTimer = window.setTimeout(() => {
+        if (!paused) hide(false);
+      }, remainingMs);
+    };
+
+    const pauseTimer = () => {
+      if (paused || hideTimer === undefined) return;
+      paused = true;
+      window.clearTimeout(hideTimer);
+      hideTimer = undefined;
+      remainingMs = Math.max(600, remainingMs - (Date.now() - timerStartedAt));
+    };
+
+    const resumeTimer = () => {
+      if (!paused || pill.hidden) return;
+      paused = false;
+      scheduleHide(remainingMs);
+    };
+
+    if (!pill.dataset.bound) {
+      pill.dataset.bound = "true";
+      pill.addEventListener("mouseenter", pauseTimer);
+      pill.addEventListener("mouseleave", resumeTimer);
+      pill.addEventListener("focusin", pauseTimer);
+      pill.addEventListener("focusout", () => {
+        if (!pill.contains(document.activeElement)) resumeTimer();
+      });
+      closeBtn.addEventListener("click", () => hide(true));
+    }
+
+    const onToast = (event: Event) => {
+      const detail = (event as CustomEvent<ToastDetail>).detail;
+      if (!detail?.message) return;
+
+      // 读屏区始终播报，重复文案追加不间断空格避免 VoiceOver 忽略。
+      let announcement = detail.message;
+      if (announcement === lastAnnounced) announcement += "\u00A0";
+      lastAnnounced = announcement;
+      liveEl.textContent = "";
+      requestAnimationFrame(() => {
+        liveEl.textContent = announcement;
+      });
+
+      // 当模态框正在占满顶层时，不在背景再弹视觉 Toast 干扰焦点流。
+      if (document.querySelector("dialog:modal")) return;
+
+      triggerBeforeFocus =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+
+      pill.dataset.tone = detail.tone;
+      messageEl.textContent = detail.message;
+      pill.hidden = false;
+
+      if (usePopover) {
+        try {
+          if (!pill.matches(":popover-open")) pill.showPopover();
+        } catch {
+          // 降级为普通定位展示
+        }
+      }
+      pill.classList.add("is-open");
+      paused = false;
+      scheduleHide(detail.duration);
+    };
+
+    if (window.__toastHandler) {
+      window.removeEventListener(TOAST_EVENT_NAME, window.__toastHandler);
+    }
+    window.__toastHandler = onToast;
+    window.addEventListener(TOAST_EVENT_NAME, onToast);
+  }
+
+  document.addEventListener("astro:before-swap", () => {
+    window.clearTimeout(hideTimer);
+  });
+  document.addEventListener("astro:page-load", initToastHost);
+  initToastHost();
+</script>

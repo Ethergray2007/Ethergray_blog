@@ -57,7 +57,7 @@ const items = buildPaginationItems(page.currentPage, page.lastPage);
             </span>
           ) : item.page === page.currentPage ? (
             <span
-              class="btn btn-primary join-item tabular-nums"
+              class="btn btn-primary join-item hidden tabular-nums sm:inline-flex"
               aria-current="page"
               aria-label={tplStr(t.pagination.page, { n: item.page })}
             >

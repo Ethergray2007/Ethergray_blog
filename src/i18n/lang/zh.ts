@@ -20,6 +20,10 @@ export default {
   post: {
     updatedAt: "更新于",
     toc: "目录",
+    openToc: "打开目录",
+    closeToc: "关闭目录",
+    readingProgress: "阅读进度",
+    codeBlockLabel: "代码块",
     headingLink: "本节链接",
     sharePostIntro: "分享这篇文章：",
     sharePostOn: "分享到 {{platform}}",
@@ -83,12 +87,18 @@ export default {
 
     tagsTitle: "标签",
     tagsDesc: "文章中使用的所有标签。",
+    tagsStats: "{{tags}} 个标签 · 共 {{refs}} 次标签引用 · 按文章数排序",
+    tagsFilterPlaceholder: "输入关键词筛选标签……",
+    tagsFilterCount: "匹配 {{n}} / {{total}} 个标签",
+    tagsFilterEmpty: "没有匹配的标签，试试其他关键词。",
+    tagsFilterClear: "清空筛选",
 
     postsTitle: "文章",
     postsDesc: "发布过的所有文章。",
 
     archivesTitle: "归档",
     archivesDesc: "所有已归档的文章。",
+    archivesJumpTo: "按年份跳转",
 
     searchTitle: "搜索",
     searchDesc: "搜索文章……",
@@ -101,6 +111,7 @@ export default {
     searchFailed: "暂时无法搜索，请稍后重试。",
     searchResults: "找到 {{n}} 篇文章",
     searchQueryTooLong: "关键词最多 100 个字符。",
+    searchPopularTags: "热门标签",
 
     nowTitle: "近况",
     nowDesc: "我现在在做什么、在学什么。",
@@ -153,6 +164,24 @@ export default {
     allPosts: "查看全部文章",
   },
 
+  command: {
+    title: "快捷命令与搜索",
+    placeholder: "搜索文章，或输入页面名 / 命令……",
+    groupNavigation: "快捷跳转",
+    groupActions: "快捷操作",
+    groupPosts: "匹配文章",
+    actionToggleTheme: "切换深浅色主题",
+    actionFullSearch: "在完整搜索页查看",
+    hintNavigate: "上下选择",
+    hintSelect: "确认",
+    hintClose: "关闭",
+    searching: "正在搜索……",
+    empty: "没有匹配的文章或快捷命令。",
+    failed: "搜索暂时不可用，可直接前往完整搜索页。",
+    themeSwitchedLight: "已切换为浅色模式",
+    themeSwitchedDark: "已切换为深色模式",
+  },
+
   a11y: {
     skipToContent: "跳转到主要内容",
     primaryNav: "主导航",
@@ -169,12 +198,16 @@ export default {
     goToNextPage: "前往下一页",
     motionPlay: "播放动画",
     motionPause: "暂停动画",
+    notifications: "页面提示",
+    dismissNotification: "关闭提示",
   },
 
   notFound: {
     title: "404 未找到",
     message: "页面未找到",
     goHome: "返回首页",
+    searchHint: "试试搜索站内文章，或从下面几个入口继续浏览：",
+    latestPosts: "最近更新的文章",
   },
 
   admin: {
@@ -304,5 +337,22 @@ export default {
     noteConfirmDelete: "确定要删除这条说说吗？删除后无法恢复。",
     noteDeleted: "说说已删除。",
     noteUpdated: "说说已更新。",
+    confirmTitle: "确认操作",
+    confirmAction: "确认",
+    cancelAction: "取消",
+    shortcutSaveHint: "快捷键 Ctrl/Cmd + S",
+    noteShortcutHint: "按 Ctrl/Cmd + Enter 快速发布",
+    liveStats: "约 {{words}} 字 · 阅读约 {{minutes}} 分钟",
+    unsavedDot: "未保存",
+    savedClean: "已同步",
+    mdToolbarLabel: "Markdown 格式工具栏",
+    mdHeading: "二级标题",
+    mdBold: "加粗",
+    mdItalic: "斜体",
+    mdInlineCode: "行内代码",
+    mdCodeBlock: "代码块",
+    mdQuote: "引用",
+    mdLink: "插入链接",
+    imageUploaded: "图片已上传并插入正文。",
   },
 } satisfies UIStrings;

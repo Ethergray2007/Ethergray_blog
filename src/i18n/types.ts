@@ -37,6 +37,13 @@ export interface UIStrings {
     updatedAt: string;
     /** 文章目录（TOC）的标题 */
     toc: string;
+    /** 窄屏打开/关闭目录抽屉 */
+    openToc: string;
+    closeToc: string;
+    /** 顶部阅读进度条无障碍说明 */
+    readingProgress: string;
+    /** 代码块默认区域说明 */
+    codeBlockLabel: string;
     /**
      * 悬停在正文标题旁那个「#」锚点链接上的说明。
      *
@@ -154,12 +161,20 @@ export interface UIStrings {
 
     tagsTitle: string;
     tagsDesc: string;
+    /** 标签页统计口径，使用 {{tags}} 和 {{refs}} 占位 */
+    tagsStats: string;
+    tagsFilterPlaceholder: string;
+    tagsFilterCount: string;
+    tagsFilterEmpty: string;
+    tagsFilterClear: string;
 
     postsTitle: string;
     postsDesc: string;
 
     archivesTitle: string;
     archivesDesc: string;
+    /** 归档页年份快速跳转导航标签 */
+    archivesJumpTo: string;
 
     searchTitle: string;
     searchDesc: string;
@@ -172,6 +187,7 @@ export interface UIStrings {
     searchFailed: string;
     searchResults: string;
     searchQueryTooLong: string;
+    searchPopularTags: string;
 
     /** /now 页面（近况） */
     nowTitle: string;
@@ -269,6 +285,24 @@ export interface UIStrings {
     latestDesc: string;
     allPosts: string;
   };
+  /** 全站快捷命令与搜索弹窗 */
+  command: {
+    title: string;
+    placeholder: string;
+    groupNavigation: string;
+    groupActions: string;
+    groupPosts: string;
+    actionToggleTheme: string;
+    actionFullSearch: string;
+    hintNavigate: string;
+    hintSelect: string;
+    hintClose: string;
+    searching: string;
+    empty: string;
+    failed: string;
+    themeSwitchedLight: string;
+    themeSwitchedDark: string;
+  };
   a11y: {
     skipToContent: string;
     primaryNav: string;
@@ -285,11 +319,15 @@ export interface UIStrings {
     goToNextPage: string;
     motionPlay: string;
     motionPause: string;
+    notifications: string;
+    dismissNotification: string;
   };
   notFound: {
     title: string;
     message: string;
     goHome: string;
+    searchHint: string;
+    latestPosts: string;
   };
   /**
    * 后台（/admin）。
@@ -421,5 +459,23 @@ export interface UIStrings {
     noteConfirmDelete: string;
     noteDeleted: string;
     noteUpdated: string;
+    /** 通用确认弹窗与写作效率辅助 */
+    confirmTitle: string;
+    confirmAction: string;
+    cancelAction: string;
+    shortcutSaveHint: string;
+    noteShortcutHint: string;
+    liveStats: string;
+    unsavedDot: string;
+    savedClean: string;
+    mdToolbarLabel: string;
+    mdHeading: string;
+    mdBold: string;
+    mdItalic: string;
+    mdInlineCode: string;
+    mdCodeBlock: string;
+    mdQuote: string;
+    mdLink: string;
+    imageUploaded: string;
   };
 }
