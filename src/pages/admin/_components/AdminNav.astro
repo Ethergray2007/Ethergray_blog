@@ -2,20 +2,22 @@
 /**
  * 后台共用顶部导航条
  * ============================================================
- * 自包含模块：只依赖 i18n 与 config。
- * 统一后台各管理页（文章 / 说说 / 返回站点 / 登出）的顶栏，
+ * 自包含模块：只依赖 i18n、config 与全局主题脚本 src/scripts/theme.ts。
+ * 统一后台各管理页（文章 / 说说 / 主题开关 / 返回站点 / 登出）的顶栏，
  * 避免每个后台页重复手写标题栏与登出逻辑。
  *
  * 想删除：连同 src/pages/admin/ 一起删除。
  * ============================================================
  */
+import IconMoon from "@/assets/icons/IconMoon.svg";
+import IconSunHigh from "@/assets/icons/IconSunHigh.svg";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
 
 type Props = {
   /** 当前所在栏目 */
   active: "posts" | "notes";
-  /** 是否显示说说管理入口（Phase 4 启用后为 true） */
+  /** 是否显示说说管理入口 */
   showNotes?: boolean;
   /** 是否显示登出按钮 */
   showLogout?: boolean;
@@ -27,7 +29,7 @@ const t = useTranslations(locale);
 ---
 
 <header
-  class="border-base-300 bg-base-100 mb-8 flex flex-wrap items-center justify-between gap-3 border-b pb-4"
+  class="border-base-300 mb-8 flex flex-wrap items-center justify-between gap-3 border-b pb-4"
 >
   <nav
     class="flex flex-wrap items-center gap-2"
@@ -60,6 +62,22 @@ const t = useTranslations(locale);
   </nav>
 
   <div class="flex flex-wrap items-center gap-2">
+    {
+      config.features.lightAndDarkMode && (
+        <button
+          id="theme-btn"
+          type="button"
+          role="switch"
+          class="theme-switch mx-1"
+          title={t.a11y.toggleTheme}
+          aria-label={t.a11y.toggleTheme}
+          aria-checked="false"
+        >
+          <IconSunHigh class="theme-switch__icon theme-switch__icon--sun" />
+          <IconMoon class="theme-switch__icon theme-switch__icon--moon" />
+        </button>
+      )
+    }
     <a
       href="/"
       target="_blank"

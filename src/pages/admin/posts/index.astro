@@ -14,6 +14,7 @@ import { useTranslations } from "@/i18n";
 import config from "@/config";
 
 import AdminNav from "../_components/AdminNav.astro";
+import AdminConfirmDialog from "../_components/AdminConfirmDialog.astro";
 
 export const prerender = false;
 
@@ -99,7 +100,11 @@ const t = useTranslations(locale);
     </p>
 
     {/* 加载中 / 出错 / 空列表，三种提示共用这一块 */}
-    <p id="status" class="text-center text-sm opacity-70" role="status">
+    <p
+      id="status"
+      class="text-base-content-muted text-center text-sm"
+      role="status"
+    >
       {t.admin.loading}
     </p>
 
@@ -120,6 +125,8 @@ const t = useTranslations(locale);
       </table>
     </div>
   </main>
+
+  <AdminConfirmDialog />
 </Layout>
 
 <script
@@ -156,6 +163,8 @@ const t = useTranslations(locale);
     NotLoggedInError,
     type AdminPostSummary,
   } from "@/utils/adminApi";
+  import { confirmAdminAction } from "@/utils/adminConfirm";
+  import { showToast } from "@/utils/toast";
 
   type FilterMode = "all" | "published" | "draft" | "trash";
 
@@ -194,6 +203,9 @@ const t = useTranslations(locale);
     noticeEl.classList.toggle("text-error", isError);
     noticeEl.classList.toggle("text-success", !isError);
     noticeEl.classList.toggle("hidden", text.length === 0);
+    if (text.length > 0) {
+      showToast(text, { tone: isError ? "error" : "success" });
+    }
   }
 
   /** 把 ISO 时间格式化成好读的本地时间 */
@@ -300,7 +312,8 @@ const t = useTranslations(locale);
 
     // 更新时间 / 删除时间
     const timeCell = document.createElement("td");
-    timeCell.className = "whitespace-nowrap text-sm opacity-70";
+    timeCell.className =
+      "text-base-content-muted whitespace-nowrap text-sm tabular-nums";
     timeCell.textContent = formatDate(
       isTrash ? post.deletedAt : post.updatedAt
     );
@@ -363,7 +376,13 @@ const t = useTranslations(locale);
     post: AdminPostSummary,
     button: HTMLButtonElement
   ): Promise<void> {
-    if (!confirm(texts.confirmDelete ?? "确定移入回收站？")) {
+    const confirmed = await confirmAdminAction({
+      title: texts.remove ?? "移入回收站",
+      message: texts.confirmDelete ?? "确定移入回收站？",
+      confirmLabel: texts.remove ?? "移入回收站",
+      danger: false,
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -419,7 +438,13 @@ const t = useTranslations(locale);
     post: AdminPostSummary,
     button: HTMLButtonElement
   ): Promise<void> {
-    if (!confirm(texts.confirmDeleteForever ?? "确定彻底删除？")) {
+    const confirmed = await confirmAdminAction({
+      title: texts.deleteForever ?? "彻底删除",
+      message: texts.confirmDeleteForever ?? "确定彻底删除？",
+      confirmLabel: texts.deleteForever ?? "彻底删除",
+      danger: true,
+    });
+    if (!confirmed) {
       return;
     }
 

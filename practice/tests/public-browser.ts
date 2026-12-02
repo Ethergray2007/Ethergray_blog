@@ -55,8 +55,28 @@ try {
     () => !document.querySelector<HTMLDialogElement>("#mobile-menu")?.open
   );
   await page.locator(".nav-search").click();
+  await page.waitForFunction(() =>
+    document.querySelector("#command-palette")?.matches(":modal")
+  );
+  await page.locator("#command-full-search").click();
   await page.waitForURL("**/search/");
-  console.log("✅ 菜单跨桌面断点关闭，页面导航恢复可点击");
+  console.log("✅ 菜单跨桌面断点关闭，点击搜索打开命令面板并可直达完整搜索页");
+
+  // 桌面「更多」下拉点开后，按 Escape 与点外部均应自动收起
+  await page.locator("details.nav-more > summary").click();
+  await page.waitForFunction(
+    () => document.querySelector<HTMLDetailsElement>("details.nav-more")?.open
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => !document.querySelector<HTMLDetailsElement>("details.nav-more")?.open
+  );
+  await page.locator("details.nav-more > summary").click();
+  await page.locator("main").click({ position: { x: 10, y: 10 } });
+  await page.waitForFunction(
+    () => !document.querySelector<HTMLDetailsElement>("details.nav-more")?.open
+  );
+  console.log("✅ 桌面「更多」下拉支持按 Esc 与点击外部自动收起");
 
   await page.locator("#theme-btn").click();
   await page.waitForFunction(
@@ -112,8 +132,24 @@ try {
   );
   await page.locator("[data-back-to-top]").click();
   await page.waitForFunction(() => window.scrollY === 0);
-  console.log("✅ 文章分享类型唯一、结构化数据有效、手机仅一个返回顶部且可用");
-  console.log("\n公开页面回归：4 项通过，所有 API 请求均已拦截。");
+
+  // 如果文章包含目录，验证手机端悬浮目录抽屉可正常打开与关闭
+  const tocFabCount = await page.locator("[data-toc-drawer-open]").count();
+  if (tocFabCount > 0) {
+    await page.locator("[data-toc-drawer-open]").click();
+    await page.waitForFunction(() =>
+      document.querySelector("#mobile-toc-drawer")?.matches(":modal")
+    );
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(
+      () =>
+        !document.querySelector<HTMLDialogElement>("#mobile-toc-drawer")?.open
+    );
+  }
+  console.log(
+    "✅ 文章分享类型唯一、结构化数据有效、手机返回顶部与悬浮目录抽屉可用"
+  );
+  console.log("\n公开页面回归：5 项通过，所有 API 请求均已拦截。");
 } finally {
   await browser?.close();
 }

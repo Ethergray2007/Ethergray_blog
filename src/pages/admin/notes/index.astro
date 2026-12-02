@@ -10,10 +10,12 @@
  * ============================================================
  */
 import Layout from "@/layouts/Layout.astro";
+import "@/styles/katex.css";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
 
 import AdminNav from "../_components/AdminNav.astro";
+import AdminConfirmDialog from "../_components/AdminConfirmDialog.astro";
 
 export const prerender = false;
 
@@ -47,7 +49,7 @@ const t = useTranslations(locale);
           <label class="label p-0" for="note-body">
             <span class="label-text font-medium">{t.admin.notesTitle}</span>
           </label>
-          <div>
+          <div class="flex flex-wrap items-center gap-2">
             <input
               id="note-image-input"
               type="file"
@@ -61,6 +63,24 @@ const t = useTranslations(locale);
             >
               {t.admin.insertImage}
             </button>
+            <div class="join" role="group" aria-label={t.admin.notesTitle}>
+              <button
+                id="note-mode-edit"
+                type="button"
+                aria-pressed="true"
+                class="btn btn-xs join-item btn-primary"
+              >
+                {t.admin.modeEdit}
+              </button>
+              <button
+                id="note-mode-preview"
+                type="button"
+                aria-pressed="false"
+                class="btn btn-xs join-item btn-outline"
+              >
+                {t.admin.modePreview}
+              </button>
+            </div>
           </div>
         </div>
         <textarea
@@ -69,6 +89,24 @@ const t = useTranslations(locale);
           placeholder={t.admin.noteBodyPlaceholder}
           class="textarea textarea-bordered w-full font-mono text-base sm:text-sm"
           required></textarea>
+        <div
+          id="note-preview-pane"
+          class="border-base-300 bg-base-200/40 rounded-box min-h-[7rem] border p-4"
+          hidden
+        >
+          <p
+            id="note-preview-status"
+            class="text-base-content-muted text-sm"
+            aria-live="polite"
+          >
+            {t.admin.previewEmpty}
+          </p>
+          <div
+            id="note-preview-content"
+            class="app-prose prose-sm w-full max-w-none min-w-0"
+          >
+          </div>
+        </div>
       </div>
 
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -78,6 +116,9 @@ const t = useTranslations(locale);
           placeholder={t.admin.noteTagsPlaceholder}
           class="input input-bordered input-sm flex-1 text-base sm:text-sm"
         />
+        <span class="text-base-content-faint hidden text-xs sm:inline">
+          {t.admin.noteShortcutHint}
+        </span>
         <button id="note-submit" type="submit" class="btn btn-primary btn-sm">
           {t.admin.notePublish}
         </button>
@@ -96,14 +137,20 @@ const t = useTranslations(locale);
       id="notes-status"
       role="status"
       aria-live="polite"
-      class="text-center text-sm opacity-70"
+      class="text-base-content-muted text-center text-sm"
     >
       {t.admin.loading}
     </p>
 
     <ul id="notes-list" class="space-y-4"></ul>
   </main>
+
+  <AdminConfirmDialog />
 </Layout>
+
+<style is:global>
+  @import "rehype-callouts/theme/obsidian";
+</style>
 
 <script
   type="application/json"
@@ -124,7 +171,11 @@ const t = useTranslations(locale);
     updated: t.admin.noteUpdated,
     uploadingImage: t.admin.uploadingImage,
     uploadImageFailed: t.admin.uploadImageFailed,
+    imageUploaded: t.admin.imageUploaded,
     noteTagsPlaceholder: t.admin.noteTagsPlaceholder,
+    previewLoading: t.admin.previewLoading,
+    previewEmpty: t.admin.previewEmpty,
+    previewFailed: t.admin.previewFailed,
   })}
 />
 
@@ -132,10 +183,13 @@ const t = useTranslations(locale);
   import {
     mediaApi,
     notesApi,
+    postsApi,
     signOut,
     NotLoggedInError,
     type AdminNote,
   } from "@/utils/adminApi";
+  import { confirmAdminAction } from "@/utils/adminConfirm";
+  import { showToast } from "@/utils/toast";
 
   const texts = JSON.parse(
     document.querySelector<HTMLScriptElement>("#admin-notes-texts")
@@ -154,10 +208,23 @@ const t = useTranslations(locale);
     document.querySelector<HTMLButtonElement>("#note-upload-btn");
   const fileInput =
     document.querySelector<HTMLInputElement>("#note-image-input");
+  const modeEditBtn =
+    document.querySelector<HTMLButtonElement>("#note-mode-edit");
+  const modePreviewBtn =
+    document.querySelector<HTMLButtonElement>("#note-mode-preview");
+  const previewPane =
+    document.querySelector<HTMLDivElement>("#note-preview-pane");
+  const previewStatusEl = document.querySelector<HTMLParagraphElement>(
+    "#note-preview-status"
+  );
+  const previewContentEl = document.querySelector<HTMLDivElement>(
+    "#note-preview-content"
+  );
   const logoutBtn = document.querySelector<HTMLButtonElement>("#logout");
 
   let notes: AdminNote[] = [];
   let editingId: number | null = null;
+  let notePreviewAbort: AbortController | undefined;
 
   function parseTags(raw: string): string[] {
     return [
@@ -183,11 +250,65 @@ const t = useTranslations(locale);
         });
   }
 
-  function showNotice(text: string, isError = false): void {
+  function showNotice(text: string, isError = false, withToast = true): void {
     if (!noticeEl) return;
     noticeEl.textContent = text;
     noticeEl.classList.toggle("text-error", isError);
     noticeEl.classList.toggle("text-success", !isError && text.length > 0);
+    if (withToast && text.length > 0) {
+      showToast(text, { tone: isError ? "error" : "success" });
+    }
+  }
+
+  async function setNoteMode(mode: "edit" | "preview"): Promise<void> {
+    const isPreview = mode === "preview";
+    modeEditBtn?.classList.toggle("btn-primary", !isPreview);
+    modeEditBtn?.classList.toggle("btn-outline", isPreview);
+    modeEditBtn?.setAttribute("aria-pressed", String(!isPreview));
+    modePreviewBtn?.classList.toggle("btn-primary", isPreview);
+    modePreviewBtn?.classList.toggle("btn-outline", !isPreview);
+    modePreviewBtn?.setAttribute("aria-pressed", String(isPreview));
+
+    if (bodyInput) bodyInput.hidden = isPreview;
+    if (previewPane) previewPane.hidden = !isPreview;
+
+    if (!isPreview) {
+      notePreviewAbort?.abort();
+      bodyInput?.focus();
+      return;
+    }
+
+    const md = (bodyInput?.value ?? "").trim();
+    if (!md) {
+      if (previewContentEl) previewContentEl.replaceChildren();
+      if (previewStatusEl) {
+        previewStatusEl.textContent = texts.previewEmpty ?? "";
+        previewStatusEl.hidden = false;
+      }
+      return;
+    }
+
+    notePreviewAbort?.abort();
+    notePreviewAbort = new AbortController();
+    if (previewStatusEl) {
+      previewStatusEl.textContent = texts.previewLoading ?? "";
+      previewStatusEl.hidden = false;
+    }
+    try {
+      const { html } = await postsApi.preview(md, notePreviewAbort.signal);
+      if (previewContentEl) previewContentEl.innerHTML = html;
+      if (previewStatusEl) previewStatusEl.hidden = true;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (error instanceof NotLoggedInError) {
+        location.replace("/admin");
+        return;
+      }
+      if (previewStatusEl) {
+        previewStatusEl.textContent = texts.previewFailed ?? "";
+        previewStatusEl.hidden = false;
+      }
+    }
   }
 
   function renderNotes(): void {
@@ -240,6 +361,12 @@ const t = useTranslations(locale);
         saveBtn.type = "button";
         saveBtn.className = "btn btn-primary btn-xs";
         saveBtn.textContent = texts.saveEdit ?? "保存";
+        editBody.addEventListener("keydown", event => {
+          if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+            event.preventDefault();
+            saveBtn.click();
+          }
+        });
         saveBtn.addEventListener("click", async () => {
           const nextBody = editBody.value.trim();
           if (!nextBody) {
@@ -308,7 +435,13 @@ const t = useTranslations(locale);
         delBtn.className = "btn btn-ghost btn-xs text-error";
         delBtn.textContent = texts.delete ?? "删除";
         delBtn.addEventListener("click", async () => {
-          if (!confirm(texts.confirmDelete ?? "确定删除？")) return;
+          const confirmed = await confirmAdminAction({
+            title: texts.delete ?? "删除",
+            message: texts.confirmDelete ?? "确定删除？",
+            confirmLabel: texts.delete ?? "删除",
+            danger: true,
+          });
+          if (!confirmed) return;
           delBtn.disabled = true;
           try {
             await notesApi.remove(item.id);
@@ -345,7 +478,7 @@ const t = useTranslations(locale);
 
   async function uploadImageIntoNote(file: File): Promise<void> {
     if (!bodyInput) return;
-    showNotice(texts.uploadingImage ?? "");
+    showNotice(texts.uploadingImage ?? "", false, false);
     try {
       const uploaded = await mediaApi.upload(file);
       const start = bodyInput.selectionStart ?? bodyInput.value.length;
@@ -353,7 +486,7 @@ const t = useTranslations(locale);
       const snippet = `![image](${uploaded.url})`;
       bodyInput.value = `${bodyInput.value.slice(0, start)}${snippet}${bodyInput.value.slice(end)}`;
       bodyInput.focus();
-      showNotice("");
+      showNotice(texts.imageUploaded ?? "");
     } catch (error) {
       if (error instanceof NotLoggedInError) {
         location.replace("/admin");
@@ -390,6 +523,7 @@ const t = useTranslations(locale);
       notes = [created, ...notes];
       if (bodyInput) bodyInput.value = "";
       if (tagsInput) tagsInput.value = "";
+      await setNoteMode("edit");
       renderNotes();
       showNotice(texts.published ?? "");
     } catch (error) {
@@ -403,6 +537,16 @@ const t = useTranslations(locale);
         submitBtn.disabled = false;
         submitBtn.textContent = texts.publish ?? "";
       }
+    }
+  });
+
+  modeEditBtn?.addEventListener("click", () => void setNoteMode("edit"));
+  modePreviewBtn?.addEventListener("click", () => void setNoteMode("preview"));
+
+  bodyInput?.addEventListener("keydown", event => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      event.preventDefault();
+      form?.requestSubmit();
     }
   });
 

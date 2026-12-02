@@ -1,0 +1,155 @@
+---
+/**
+ * 后台主题化确认弹窗
+ * ============================================================
+ * 自包含模块：替代原生 window.confirm()，保持与站点深浅色主题一致，
+ * 并支持危险操作红色主按钮、默认聚焦取消防误触、Esc 与点击遮罩取消。
+ *
+ * 想删掉？
+ *   1. 删掉本文件与 src/utils/adminConfirm.ts
+ *   2. 删掉后台各页的 <AdminConfirmDialog /> 引用
+ * ============================================================
+ */
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+---
+
+<dialog
+  id="admin-confirm-dialog"
+  class="ux-dialog admin-confirm-dialog"
+  aria-labelledby="admin-confirm-title"
+  aria-describedby="admin-confirm-message"
+  data-default-title={t.admin.confirmTitle}
+  data-default-confirm={t.admin.confirmAction}
+  data-default-cancel={t.admin.cancelAction}
+  {...{ closedby: "any" }}
+>
+  <div class="p-6">
+    <h2 id="admin-confirm-title" class="text-base-content text-lg font-bold">
+      {t.admin.confirmTitle}
+    </h2>
+    <p
+      id="admin-confirm-message"
+      class="text-base-content-strong mt-2.5 text-sm leading-7"
+    >
+    </p>
+    <div class="mt-6 flex items-center justify-end gap-2.5">
+      <button
+        id="admin-confirm-cancel"
+        type="button"
+        class="btn btn-ghost btn-sm"
+      >
+        {t.admin.cancelAction}
+      </button>
+      <button
+        id="admin-confirm-ok"
+        type="button"
+        class="btn btn-primary btn-sm"
+      >
+        {t.admin.confirmAction}
+      </button>
+    </div>
+  </div>
+</dialog>
+
+<style is:global>
+  dialog.admin-confirm-dialog {
+    margin: auto;
+    padding: 0;
+    width: min(26rem, calc(100vw - 2rem));
+    max-width: none;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+    box-shadow:
+      0 20px 50px rgb(10 12 20 / 0.22),
+      0 4px 12px rgb(10 12 20 / 0.1);
+  }
+
+  [data-theme="dark"] dialog.admin-confirm-dialog {
+    background-color: var(--color-base-200);
+    border-color: color-mix(
+      in oklab,
+      var(--color-base-content) 14%,
+      var(--color-base-300)
+    );
+    box-shadow:
+      0 20px 54px rgb(0 0 0 / 0.65),
+      0 4px 14px rgb(0 0 0 / 0.45);
+  }
+</style>
+
+<script>
+  import type { AdminConfirmOptions } from "@/utils/adminConfirm";
+
+  const dialog = document.getElementById(
+    "admin-confirm-dialog"
+  ) as HTMLDialogElement | null;
+  const titleEl = document.getElementById("admin-confirm-title");
+  const messageEl = document.getElementById("admin-confirm-message");
+  const cancelBtn = document.getElementById(
+    "admin-confirm-cancel"
+  ) as HTMLButtonElement | null;
+  const okBtn = document.getElementById(
+    "admin-confirm-ok"
+  ) as HTMLButtonElement | null;
+
+  if (dialog && titleEl && messageEl && cancelBtn && okBtn) {
+    let resolver: ((accepted: boolean) => void) | null = null;
+
+    const finish = (accepted: boolean) => {
+      const resolve = resolver;
+      resolver = null;
+      if (dialog.open) dialog.close();
+      resolve?.(accepted);
+    };
+
+    cancelBtn.addEventListener("click", () => finish(false));
+    okBtn.addEventListener("click", () => finish(true));
+    dialog.addEventListener("close", () => {
+      if (resolver) {
+        const resolve = resolver;
+        resolver = null;
+        resolve(false);
+      }
+    });
+
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      dialog.addEventListener("click", event => {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const inside =
+          rect.top <= event.clientY &&
+          event.clientY <= rect.top + rect.height &&
+          rect.left <= event.clientX &&
+          event.clientX <= rect.left + rect.width;
+        if (!inside) finish(false);
+      });
+    }
+
+    window.__adminConfirm = (options: AdminConfirmOptions) => {
+      if (resolver) finish(false);
+
+      titleEl.textContent = options.title || dialog.dataset.defaultTitle || "";
+      messageEl.textContent = options.message;
+      okBtn.textContent =
+        options.confirmLabel || dialog.dataset.defaultConfirm || "";
+      cancelBtn.textContent =
+        options.cancelLabel || dialog.dataset.defaultCancel || "";
+
+      okBtn.classList.toggle("btn-error", Boolean(options.danger));
+      okBtn.classList.toggle("btn-primary", !options.danger);
+
+      return new Promise<boolean>(resolve => {
+        resolver = resolve;
+        dialog.showModal();
+        // 危险或重要确认默认聚焦取消，避免顺手敲回车误删数据。
+        cancelBtn.focus();
+      });
+    };
+  }
+</script>

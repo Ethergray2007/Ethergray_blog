@@ -21,8 +21,12 @@
  */
 import Layout from "@/layouts/Layout.astro";
 import "@/styles/katex.css";
+import IconMoon from "@/assets/icons/IconMoon.svg";
+import IconSunHigh from "@/assets/icons/IconSunHigh.svg";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
+
+import AdminConfirmDialog from "../_components/AdminConfirmDialog.astro";
 
 export const prerender = false;
 
@@ -36,9 +40,25 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
 
 <Layout title={`${pageTitle} | ${config.site.title}`}>
   <main class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
-    <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <div class="mb-5 flex flex-wrap items-center justify-between gap-4">
       <h1 class="text-2xl font-bold">{pageTitle}</h1>
       <div class="flex flex-wrap items-center gap-2">
+        {
+          config.features.lightAndDarkMode && (
+            <button
+              id="theme-btn"
+              type="button"
+              role="switch"
+              class="theme-switch mx-1"
+              title={t.a11y.toggleTheme}
+              aria-label={t.a11y.toggleTheme}
+              aria-checked="false"
+            >
+              <IconSunHigh class="theme-switch__icon theme-switch__icon--sun" />
+              <IconMoon class="theme-switch__icon theme-switch__icon--moon" />
+            </button>
+          )
+        }
         <button
           id="open-revisions"
           type="button"
@@ -50,6 +70,45 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
         <a href="/admin/posts" class="btn btn-ghost btn-sm">
           {t.admin.backToList}
         </a>
+      </div>
+    </div>
+
+    {
+      /* 吸顶写作状态条：长文编辑时随时掌握字数/未保存态并一键保存，不重复 #save ID */
+    }
+    <div
+      class="border-base-300 bg-base-100/90 rounded-box sticky top-3 z-30 mb-5 flex flex-wrap items-center justify-between gap-3 border px-4 py-2.5 shadow-sm backdrop-blur-md"
+    >
+      <div class="flex flex-wrap items-center gap-3 text-xs">
+        <span
+          id="sticky-dirty-pill"
+          class="text-base-content-muted inline-flex items-center gap-1.5 font-medium"
+        >
+          <span
+            id="sticky-dirty-dot"
+            class="bg-success size-2 rounded-full"
+            aria-hidden="true"></span>
+          <span id="sticky-dirty-label">{t.admin.savedClean}</span>
+        </span>
+        <span
+          id="live-reading-stats"
+          class="text-base-content-faint tabular-nums"></span>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <span
+          class="text-base-content-faint hidden font-mono text-xs sm:inline"
+        >
+          {t.admin.shortcutSaveHint}
+        </span>
+        <button
+          type="button"
+          data-sticky-save
+          class="btn btn-primary btn-xs"
+          disabled={!isNew}
+        >
+          {t.admin.save}
+        </button>
       </div>
     </div>
 
@@ -203,6 +262,70 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
             class="grid grid-cols-1 gap-4"
           >
             <div id="body-pane" class="min-w-0">
+              {/* 轻量 Markdown 格式工具栏 */}
+              <div
+                role="toolbar"
+                aria-label={t.admin.mdToolbarLabel}
+                class="border-base-300 bg-base-200/70 mb-2 flex flex-wrap items-center gap-1 rounded-lg border p-1"
+              >
+                <button
+                  type="button"
+                  data-md-action="heading"
+                  class="btn btn-ghost btn-xs font-mono"
+                  title={t.admin.mdHeading}
+                >
+                  H2
+                </button>
+                <button
+                  type="button"
+                  data-md-action="bold"
+                  class="btn btn-ghost btn-xs font-bold"
+                  title={t.admin.mdBold}
+                >
+                  B
+                </button>
+                <button
+                  type="button"
+                  data-md-action="italic"
+                  class="btn btn-ghost btn-xs italic"
+                  title={t.admin.mdItalic}
+                >
+                  I
+                </button>
+                <button
+                  type="button"
+                  data-md-action="inline-code"
+                  class="btn btn-ghost btn-xs font-mono"
+                  title={t.admin.mdInlineCode}
+                >
+                  `code`
+                </button>
+                <button
+                  type="button"
+                  data-md-action="code-block"
+                  class="btn btn-ghost btn-xs font-mono"
+                  title={t.admin.mdCodeBlock}
+                >
+                  &lt;/&gt;
+                </button>
+                <button
+                  type="button"
+                  data-md-action="quote"
+                  class="btn btn-ghost btn-xs"
+                  title={t.admin.mdQuote}
+                >
+                  {t.admin.mdQuote}
+                </button>
+                <button
+                  type="button"
+                  data-md-action="link"
+                  class="btn btn-ghost btn-xs"
+                  title={t.admin.mdLink}
+                >
+                  {t.admin.mdLink}
+                </button>
+              </div>
+
               {
                 /*
                   ⚠️ `text-base sm:text-sm` 避免 iOS Safari 聚焦 < 16px 输入框自动放大整页。
@@ -347,8 +470,8 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
   </main>
 
   {/* 修订历史弹窗 */}
-  <dialog id="revisions-dialog" class="modal">
-    <div class="modal-box max-w-3xl">
+  <dialog id="revisions-dialog" class="modal ux-dialog">
+    <div class="modal-box max-w-3xl overscroll-contain">
       <div class="mb-4 flex items-center justify-between gap-4">
         <h2 class="text-lg font-bold">{t.admin.revisionsTitle}</h2>
         <form method="dialog">
@@ -370,6 +493,8 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       <button type="submit" aria-label={t.admin.closeDialog}></button>
     </form>
   </dialog>
+
+  <AdminConfirmDialog />
 </Layout>
 
 <style is:global>
@@ -413,6 +538,10 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       revisionRestored: t.admin.revisionRestored,
       statusDraft: t.admin.statusDraft,
       statusPublished: t.admin.statusPublished,
+      liveStats: t.admin.liveStats,
+      unsavedDot: t.admin.unsavedDot,
+      savedClean: t.admin.savedClean,
+      imageUploaded: t.admin.imageUploaded,
     },
   })}
 />
@@ -426,6 +555,13 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
     type AdminPost,
     type AdminPostRevision,
   } from "@/utils/adminApi";
+  import { confirmAdminAction } from "@/utils/adminConfirm";
+  import {
+    applyMarkdownFormat,
+    type MarkdownAction,
+  } from "@/utils/markdownToolbar";
+  import { calculateReadingTime } from "@/utils/readingTime";
+  import { showToast } from "@/utils/toast";
 
   type EditorConfig = {
     isNew: boolean;
@@ -466,6 +602,19 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
     "#clear-published-at"
   );
   const saveButton = document.querySelector<HTMLButtonElement>("#save");
+  const stickySaveButton =
+    document.querySelector<HTMLButtonElement>("[data-sticky-save]");
+  const stickyDirtyDot =
+    document.querySelector<HTMLSpanElement>("#sticky-dirty-dot");
+  const stickyDirtyLabel = document.querySelector<HTMLSpanElement>(
+    "#sticky-dirty-label"
+  );
+  const liveReadingStatsEl = document.querySelector<HTMLSpanElement>(
+    "#live-reading-stats"
+  );
+  const mdToolbarButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>("[data-md-action]")
+  );
   const statusEl =
     document.querySelector<HTMLParagraphElement>("#status-message");
   const savedEl = document.querySelector<HTMLSpanElement>("#saved");
@@ -706,6 +855,14 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
     }
   }
 
+  function updateLiveStats(): void {
+    if (!liveReadingStatsEl) return;
+    const stats = calculateReadingTime(bodyInput?.value ?? "");
+    liveReadingStatsEl.textContent = (cfg.texts.liveStats ?? "")
+      .replace("{{words}}", String(stats.words))
+      .replace("{{minutes}}", String(stats.minutes));
+  }
+
   function updateUnsavedStatus(): void {
     const dirty = hasUnsavedChanges();
 
@@ -715,10 +872,22 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
         : "";
     }
 
+    if (stickyDirtyDot) {
+      stickyDirtyDot.classList.toggle("bg-warning", dirty);
+      stickyDirtyDot.classList.toggle("bg-success", !dirty);
+    }
+
+    if (stickyDirtyLabel) {
+      stickyDirtyLabel.textContent = dirty
+        ? (cfg.texts.unsavedDot ?? "")
+        : (cfg.texts.savedClean ?? "");
+    }
+
     if (dirty && savedEl) {
       savedEl.textContent = "";
     }
 
+    updateLiveStats();
     scheduleLocalDraftSave();
   }
 
@@ -726,6 +895,7 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
     ready = value;
     if (fields) fields.disabled = !value;
     if (saveButton) saveButton.disabled = !value || saving;
+    if (stickySaveButton) stickySaveButton.disabled = !value || saving;
     if (openRevisionsBtn) {
       openRevisionsBtn.hidden = currentId === null || !value;
     }
@@ -845,6 +1015,9 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       if (uploadStatusEl) {
         uploadStatusEl.textContent = cfg.texts.uploadImageHint ?? "";
       }
+      if (cfg.texts.imageUploaded) {
+        showToast(cfg.texts.imageUploaded, { tone: "success" });
+      }
       updateUnsavedStatus();
       schedulePreview(100);
     } catch (error) {
@@ -944,7 +1117,13 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
     button: HTMLButtonElement
   ): Promise<void> {
     if (currentId === null) return;
-    if (!confirm(cfg.texts.confirmRestoreRevision ?? "确定回滚到此版本？")) {
+    const confirmed = await confirmAdminAction({
+      title: cfg.texts.restoreRevision ?? "回滚到此版本",
+      message: cfg.texts.confirmRestoreRevision ?? "确定回滚到此版本？",
+      confirmLabel: cfg.texts.restoreRevision ?? "回滚到此版本",
+      danger: false,
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -955,6 +1134,9 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       clearLocalDraft();
       revisionsDialog?.close();
       if (savedEl) savedEl.textContent = cfg.texts.revisionRestored ?? "";
+      if (cfg.texts.revisionRestored) {
+        showToast(cfg.texts.revisionRestored, { tone: "success" });
+      }
       schedulePreview(0);
     } catch (error) {
       if (error instanceof NotLoggedInError) {
@@ -1076,6 +1258,10 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       saveButton.disabled = true;
       saveButton.textContent = cfg.texts.saving ?? "";
     }
+    if (stickySaveButton) {
+      stickySaveButton.disabled = true;
+      stickySaveButton.textContent = cfg.texts.saving ?? "";
+    }
 
     const prevDraftKey = draftStorageKey();
 
@@ -1124,6 +1310,9 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       if (savedEl) {
         savedEl.textContent = cfg.texts.saved ?? "";
       }
+      if (cfg.texts.saved) {
+        showToast(cfg.texts.saved, { tone: "success" });
+      }
 
       if (publicationStatusEl) {
         publicationStatusEl.textContent =
@@ -1137,12 +1326,18 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
         return;
       }
 
-      showError(errorMessage(error, cfg.texts.saveFailed ?? ""));
+      const msg = errorMessage(error, cfg.texts.saveFailed ?? "");
+      showError(msg);
+      showToast(msg, { tone: "error" });
     } finally {
       saving = false;
       if (saveButton) {
         saveButton.disabled = !ready;
         saveButton.textContent = cfg.texts.save ?? "";
+      }
+      if (stickySaveButton) {
+        stickySaveButton.disabled = !ready;
+        stickySaveButton.textContent = cfg.texts.save ?? "";
       }
       updateUnsavedStatus();
     }
@@ -1213,6 +1408,42 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
     clearLocalDraft();
   });
 
+  for (const btn of mdToolbarButtons) {
+    btn.addEventListener("click", () => {
+      if (!bodyInput || !ready) return;
+      const action = btn.dataset.mdAction as MarkdownAction | undefined;
+      if (!action) return;
+      const res = applyMarkdownFormat(
+        bodyInput.value,
+        bodyInput.selectionStart ?? bodyInput.value.length,
+        bodyInput.selectionEnd ?? bodyInput.value.length,
+        action
+      );
+      bodyInput.value = res.value;
+      bodyInput.focus();
+      bodyInput.setSelectionRange(res.selectionStart, res.selectionEnd);
+      updateUnsavedStatus();
+      schedulePreview(250);
+    });
+  }
+
+  stickySaveButton?.addEventListener("click", () => {
+    if (!ready || saving) return;
+    form?.requestSubmit();
+  });
+
+  document.addEventListener("keydown", event => {
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      event.key.toLowerCase() === "s"
+    ) {
+      if (document.querySelector("dialog:modal")) return;
+      event.preventDefault();
+      if (ready && !saving) form?.requestSubmit();
+    }
+  });
+
   openRevisionsBtn?.addEventListener("click", () => void openRevisionsModal());
   retryLoadButton?.addEventListener("click", () => void loadExisting());
   form?.addEventListener("input", updateUnsavedStatus);
@@ -1220,11 +1451,13 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
 
   window.addEventListener("beforeunload", event => {
     if (!hasUnsavedChanges()) return;
+    // 现代规范只需 preventDefault() 即可触发浏览器原生离开提醒，
+    // 避免再写已被 TS 标为 deprecated 的 event.returnValue。
     event.preventDefault();
-    event.returnValue = "";
   });
 
   savedSnapshot = JSON.stringify(collectForm());
+  updateLiveStats();
 
   if (cfg.isNew) {
     checkLocalDraft(0);
