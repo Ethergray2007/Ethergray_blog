@@ -75,6 +75,9 @@ export async function getCurrentUser(signal?: AbortSignal): Promise<{
  * 文章接口
  * ----------------------------------------------------------------- */
 
+/** 文章成长阶段（数字花园成熟度） */
+export type PostStage = "seedling" | "budding" | "evergreen";
+
 /** 后台列表返回的文章元数据（不含正文） */
 export type AdminPostSummary = {
   id: number;
@@ -84,6 +87,9 @@ export type AdminPostSummary = {
   tags: string[];
   status: "draft" | "published";
   featured: boolean;
+  seriesSlug: string | null;
+  seriesOrder: number | null;
+  stage: PostStage | null;
   publishedAt: string | null;
   deletedAt: string | null;
   createdAt: string;
@@ -296,6 +302,7 @@ export type AdminNote = {
   id: number;
   body: string;
   tags: string[];
+  mood: string | null;
   publishedAt: string;
   createdAt: string;
   updatedAt: string;
@@ -310,6 +317,7 @@ export const notesApi = {
   async create(input: {
     body: string;
     tags?: string[];
+    mood?: string | null;
     publishedAt?: string | null;
   }): Promise<AdminNote> {
     const data = await apiRequest<{ note: AdminNote }>("/api/notes", {
@@ -321,7 +329,12 @@ export const notesApi = {
 
   async update(
     id: number,
-    input: { body?: string; tags?: string[]; publishedAt?: string | null }
+    input: {
+      body?: string;
+      tags?: string[];
+      mood?: string | null;
+      publishedAt?: string | null;
+    }
   ): Promise<AdminNote> {
     const data = await apiRequest<{ note: AdminNote }>(`/api/notes/${id}`, {
       method: "PATCH",
@@ -332,5 +345,14 @@ export const notesApi = {
 
   async remove(id: number): Promise<void> {
     await apiRequest(`/api/notes/${id}`, { method: "DELETE" });
+  },
+
+  /** 把一条说说一键发芽为新的文章草稿，返回新建文章对象 */
+  async sprout(id: number): Promise<AdminPost> {
+    const data = await apiRequest<{ post: AdminPost }>(
+      `/api/notes/${id}/sprout`,
+      { method: "POST" }
+    );
+    return data.post;
   },
 };

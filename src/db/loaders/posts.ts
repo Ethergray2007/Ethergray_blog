@@ -35,5 +35,8 @@ export function toEntryData(row: Omit<PostRow, "body">) {
     tags: row.tags,
     featured: row.featured,
     draft: row.status !== POST_STATUS.published,
+    seriesSlug: row.seriesSlug ?? null,
+    seriesOrder: row.seriesOrder ?? null,
+    stage: row.stage ?? null,
   };
 }

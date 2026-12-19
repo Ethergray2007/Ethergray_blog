@@ -21,6 +21,12 @@ import { Value } from "@sinclair/typebox/value";
 /** 正文最大字符数（约 50 万字符，防误传巨型文本拖垮请求与渲染内存） */
 export const POST_BODY_MAX_LENGTH = 500_000;
 
+/** 系列专栏 slug 最大长度 */
+export const SERIES_SLUG_MAX_LENGTH = 100;
+
+/** 说说心情/状态标签最大字符数 */
+export const NOTE_MOOD_MAX_LENGTH = 24;
+
 /* ------------------------------------------------------------------
  * 新建文章：标题必填（且不能是纯空白）
  * ----------------------------------------------------------------- */
@@ -36,6 +42,27 @@ export const createPostSchema = Type.Object({
   ),
   featured: Type.Optional(Type.Boolean()),
   slug: Type.Optional(Type.String({ maxLength: 200 })),
+  /** 所属系列专栏标识（slug）；传 null 或空串表示独立文章 */
+  seriesSlug: Type.Optional(
+    Type.Union([
+      Type.String({ maxLength: SERIES_SLUG_MAX_LENGTH }),
+      Type.Null(),
+    ])
+  ),
+  /** 系列内排序序号（正整数）；传 null 表示取消序号 */
+  seriesOrder: Type.Optional(
+    Type.Union([Type.Integer({ minimum: 1, maximum: 99999 }), Type.Null()])
+  ),
+  /** 数字花园成熟度；传 null 或空串表示未设置 */
+  stage: Type.Optional(
+    Type.Union([
+      Type.Literal("seedling"),
+      Type.Literal("budding"),
+      Type.Literal("evergreen"),
+      Type.Literal(""),
+      Type.Null(),
+    ])
+  ),
   /** 可选发布时间（ISO 8601 字符串，支持定时发布；传 null 或空串表示不指定） */
   publishedAt: Type.Optional(
     Type.Union([Type.String({ maxLength: 64 }), Type.Null()])
@@ -79,6 +106,10 @@ export const createNoteSchema = Type.Object({
   }),
   tags: Type.Optional(
     Type.Array(Type.String({ maxLength: 50 }), { maxItems: 10 })
+  ),
+  /** 可选心情/状态标签（预设枚举 key 或短中文，上限 24 字符） */
+  mood: Type.Optional(
+    Type.Union([Type.String({ maxLength: NOTE_MOOD_MAX_LENGTH }), Type.Null()])
   ),
   publishedAt: Type.Optional(
     Type.Union([Type.String({ maxLength: 64 }), Type.Null()])
@@ -189,4 +220,42 @@ export function parseOptionalDate(
   }
 
   return { ok: true, value: parsed };
+}
+
+/** 规范化可选的数字花园成熟度取值（空串与 null 统一转为 null） */
+export function normalizeOptionalStage(
+  raw: "seedling" | "budding" | "evergreen" | "" | null | undefined
+): "seedling" | "budding" | "evergreen" | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return null;
+  return raw;
+}
+
+/** 解析并规范化可选的说说心情标签（空串与 null 统一转为 null，按码点限制长度） */
+export function parseOptionalMood(
+  raw: string | null | undefined
+):
+  | { ok: true; value: string | null | undefined }
+  | { ok: false; error: string } {
+  if (raw === undefined) {
+    return { ok: true, value: undefined };
+  }
+
+  if (raw === null) {
+    return { ok: true, value: null };
+  }
+
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return { ok: true, value: null };
+  }
+
+  if (Array.from(trimmed).length > NOTE_MOOD_MAX_LENGTH) {
+    return {
+      ok: false,
+      error: `心情标签最多 ${NOTE_MOOD_MAX_LENGTH} 个字符。`,
+    };
+  }
+
+  return { ok: true, value: trimmed };
 }

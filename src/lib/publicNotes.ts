@@ -16,6 +16,7 @@ export type PublicNote = {
   id: number;
   body: string;
   tags: string[];
+  mood: string | null;
   publishedAt: Date;
 };
 
@@ -24,6 +25,7 @@ function toPublicNote(row: NoteRow): PublicNote {
     id: row.id,
     body: row.body,
     tags: row.tags,
+    mood: row.mood ?? null,
     publishedAt: row.publishedAt,
   };
 }

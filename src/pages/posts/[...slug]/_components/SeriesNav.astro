@@ -1,0 +1,178 @@
+---
+/**
+ * 文章内系列专栏导航
+ * ============================================================
+ * 自包含模块：只依赖 getSeries.ts 的 PostSeriesContext 与 getPostPaths.ts。
+ * 当文章属于某个系列时，展示「本系列第 N / M 篇」进度条、折叠完整目录，
+ * 以及系列内上一篇 / 下一篇入口；不属于任何系列时不渲染任何 DOM。
+ *
+ * 想删掉这个功能？
+ *   1. 删掉这个文件
+ *   2. 删掉文章页里的 import 与 <SeriesNav /> 两行
+ *   3. 若不再需要整个系列功能，再删掉 src/utils/getSeries.ts 与 src/pages/series/
+ * ============================================================
+ */
+import { getRelativeLocaleUrl } from "astro:i18n";
+
+import IconArrowLeft from "@/assets/icons/IconArrowLeft.svg";
+import IconArrowRight from "@/assets/icons/IconArrowRight.svg";
+import type { PublicPost } from "@/lib/publicPosts";
+import { getPostUrl } from "@/utils/getPostPaths";
+import type { PostSeriesContext } from "@/utils/getSeries";
+import { tplStr, useTranslations } from "@/i18n";
+import config from "@/config";
+
+type Props = {
+  series: PostSeriesContext<PublicPost> | null;
+  currentPostId: string;
+};
+
+const { series, currentPostId } = Astro.props;
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+
+const progressPercent = series
+  ? Math.round((series.currentPosition / Math.max(1, series.total)) * 100)
+  : 0;
+const seriesHref = series
+  ? getRelativeLocaleUrl(locale, `series/${encodeURIComponent(series.slug)}`)
+  : "";
+---
+
+{
+  series && (
+    <aside
+      aria-label={t.garden.seriesNavLabel}
+      class="border-base-300 bg-base-100 rounded-box mb-6 border p-4 sm:mb-8 sm:p-5"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <span class="badge badge-primary badge-soft badge-sm shrink-0">
+            {t.garden.navSeries}
+          </span>
+          <a
+            href={seriesHref}
+            class="text-base-content hover:text-primary truncate font-semibold transition-colors motion-reduce:transition-none"
+          >
+            {series.name}
+          </a>
+        </div>
+
+        <span class="text-base-content-muted text-xs font-medium tabular-nums">
+          {tplStr(t.garden.seriesProgress, {
+            current: series.currentPosition,
+            total: series.total,
+          })}
+        </span>
+      </div>
+
+      <div
+        class="bg-base-200 mt-3 h-1.5 w-full overflow-hidden rounded-full"
+        aria-hidden="true"
+      >
+        <div
+          class="bg-primary h-full rounded-full"
+          style={`width: ${progressPercent}%`}
+        />
+      </div>
+
+      <details class="group mt-3">
+        <summary class="text-base-content-muted hover:text-primary flex cursor-pointer list-none items-center justify-between gap-2 py-1 text-xs font-medium transition-colors select-none">
+          <span>{t.garden.seriesTocToggle}</span>
+          <svg
+            class="text-base-content-faint size-4 shrink-0 transition-transform duration-200 group-open:rotate-180"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </summary>
+
+        <ol class="border-base-300 mt-2.5 space-y-1.5 border-s ps-3.5 text-sm">
+          {series.posts.map((item, idx) => {
+            const isCurrent = item.id === currentPostId;
+            const orderLabel = String(
+              item.data.seriesOrder ?? idx + 1
+            ).padStart(2, "0");
+
+            return (
+              <li class="flex items-baseline gap-2.5">
+                <span class="text-base-content-faint shrink-0 font-mono text-xs tabular-nums">
+                  {orderLabel}
+                </span>
+                {isCurrent ? (
+                  <span
+                    aria-current="page"
+                    class="text-primary flex flex-wrap items-center gap-1.5 font-semibold"
+                  >
+                    <span>{item.data.title}</span>
+                    <span class="badge badge-primary badge-soft badge-xs">
+                      {t.garden.seriesCurrentTag}
+                    </span>
+                  </span>
+                ) : (
+                  <a
+                    href={getPostUrl(item.id, locale)}
+                    class="text-base-content-strong hover:text-primary transition-colors motion-reduce:transition-none"
+                  >
+                    {item.data.title}
+                  </a>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </details>
+
+      {(series.prevPost || series.nextPost) && (
+        <nav
+          aria-label={`${t.garden.seriesPrev} / ${t.garden.seriesNext}`}
+          class="border-base-300 mt-3.5 grid grid-cols-1 gap-2.5 border-t pt-3.5 sm:grid-cols-2"
+        >
+          {series.prevPost ? (
+            <a
+              href={getPostUrl(series.prevPost.id, locale)}
+              class="group hover:bg-base-200/70 flex min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-1.5 transition-colors motion-reduce:transition-none"
+            >
+              <span class="text-base-content-faint inline-flex items-center gap-1 text-xs">
+                <IconArrowLeft
+                  class="size-3.5 shrink-0 rtl:rotate-180"
+                  aria-hidden="true"
+                />
+                {t.garden.seriesPrev}
+              </span>
+              <span class="text-base-content group-hover:text-primary truncate text-sm font-medium transition-colors motion-reduce:transition-none">
+                {series.prevPost.data.title}
+              </span>
+            </a>
+          ) : (
+            <span class="hidden sm:block" aria-hidden="true" />
+          )}
+
+          {series.nextPost && (
+            <a
+              href={getPostUrl(series.nextPost.id, locale)}
+              class="group hover:bg-base-200/70 flex min-w-0 flex-col items-end gap-0.5 rounded-lg px-2.5 py-1.5 text-end transition-colors motion-reduce:transition-none"
+            >
+              <span class="text-base-content-faint inline-flex items-center gap-1 text-xs">
+                {t.garden.seriesNext}
+                <IconArrowRight
+                  class="size-3.5 shrink-0 rtl:rotate-180"
+                  aria-hidden="true"
+                />
+              </span>
+              <span class="text-base-content group-hover:text-primary truncate text-sm font-medium transition-colors motion-reduce:transition-none">
+                {series.nextPost.data.title}
+              </span>
+            </a>
+          )}
+        </nav>
+      )}
+    </aside>
+  )
+}

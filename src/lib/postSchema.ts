@@ -22,6 +22,9 @@ export const postSchema = z.object({
   canonicalURL: z.string().optional(),
   hideEditPost: z.boolean().optional(),
   timezone: z.string().optional(),
+  seriesSlug: z.string().nullable().optional(),
+  seriesOrder: z.number().int().nullable().optional(),
+  stage: z.enum(["seedling", "budding", "evergreen"]).nullable().optional(),
 });
 
 export type PublicPostData = z.infer<typeof postSchema>;

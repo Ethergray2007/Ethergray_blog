@@ -1,0 +1,127 @@
+---
+/**
+ * 相关文章推荐卡片
+ * ============================================================
+ * 自包含模块：接收由 src/utils/getRelatedPosts.ts 算出的 1~3 篇相关文章，
+ * 渲染紧凑克制的推荐卡片；无相关文章时不渲染任何 DOM。
+ *
+ * 想删掉这个功能？
+ *   1. 删掉这个文件
+ *   2. 删掉文章页里的 import 与 <RelatedPosts /> 两行
+ *   3. 删掉 src/utils/getRelatedPosts.ts
+ * ============================================================
+ */
+import type { PublicPost } from "@/lib/publicPosts";
+import { getPostUrl } from "@/utils/getPostPaths";
+import { isGardenStage, resolveStageDisplay } from "@/utils/gardenMeta";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+type Props = {
+  posts: PublicPost[];
+  currentSeriesSlug?: string | null;
+};
+
+const { posts, currentSeriesSlug = null } = Astro.props;
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+
+function formatShortDate(date: Date): string {
+  return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en-GB", {
+    timeZone: config.site.timezone,
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }).format(date);
+}
+---
+
+{
+  posts.length > 0 && (
+    <section aria-labelledby="related-posts-heading" class="my-8">
+      <h2
+        id="related-posts-heading"
+        class="text-base-content mb-4 text-base font-bold tracking-tight sm:text-lg"
+      >
+        {t.garden.relatedPostsTitle}
+      </h2>
+
+      <div
+        class:list={[
+          "grid grid-cols-1 gap-4",
+          posts.length === 2
+            ? "sm:grid-cols-2"
+            : posts.length >= 3
+              ? "sm:grid-cols-2 lg:grid-cols-3"
+              : "",
+        ]}
+      >
+        {posts.map(item => {
+          const sameSeries =
+            Boolean(currentSeriesSlug) &&
+            item.data.seriesSlug === currentSeriesSlug;
+          const stage = isGardenStage(item.data.stage)
+            ? resolveStageDisplay(item.data.stage, t.garden)
+            : null;
+
+          return (
+            <a
+              href={getPostUrl(item.id, locale)}
+              class="group border-base-300 bg-base-100 hover:border-primary/60 hover:bg-base-200/60 rounded-box flex flex-col justify-between gap-3 border p-4 transition-colors motion-reduce:transition-none sm:p-5"
+            >
+              <div class="space-y-2">
+                {(sameSeries || stage) && (
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    {sameSeries && (
+                      <span class="badge badge-primary badge-soft badge-xs">
+                        {t.garden.relatedSameSeries}
+                      </span>
+                    )}
+                    {stage && (
+                      <span
+                        class:list={[
+                          "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                          stage.badgeClass,
+                        ]}
+                      >
+                        <span aria-hidden="true">{stage.icon}</span>
+                        <span>{stage.label}</span>
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <h3 class="text-base-content group-hover:text-primary line-clamp-2 text-base leading-snug font-semibold transition-colors motion-reduce:transition-none">
+                  {item.data.title}
+                </h3>
+
+                {item.data.description && (
+                  <p class="text-base-content-muted line-clamp-2 text-sm leading-6">
+                    {item.data.description}
+                  </p>
+                )}
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <time
+                  datetime={item.data.pubDatetime.toISOString()}
+                  class="text-base-content-faint font-mono text-xs tabular-nums"
+                >
+                  {formatShortDate(item.data.pubDatetime)}
+                </time>
+
+                {item.data.tags.length > 0 && (
+                  <div class="flex flex-wrap items-center gap-1">
+                    {item.data.tags.slice(0, 2).map(tag => (
+                      <span class="badge badge-ghost badge-xs">#{tag}</span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  )
+}

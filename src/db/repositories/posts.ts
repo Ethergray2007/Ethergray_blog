@@ -49,6 +49,9 @@ const metadataColumns = {
   tags: posts.tags,
   status: posts.status,
   featured: posts.featured,
+  seriesSlug: posts.seriesSlug,
+  seriesOrder: posts.seriesOrder,
+  stage: posts.stage,
   publishedAt: posts.publishedAt,
   deletedAt: posts.deletedAt,
   createdAt: posts.createdAt,
@@ -284,6 +287,9 @@ export async function upsertPostBySlug(
     tags: input.tags ?? [],
     status: input.status ?? POST_STATUS.draft,
     featured: input.featured ?? false,
+    seriesSlug: input.seriesSlug ?? null,
+    seriesOrder: input.seriesOrder ?? null,
+    stage: input.stage ?? null,
     publishedAt: input.publishedAt ?? null,
     deletedAt: null,
     createdAt: input.createdAt,
@@ -433,6 +439,83 @@ export async function listPostRevisions(
     .from(postRevisions)
     .where(eq(postRevisions.postId, postId))
     .orderBy(desc(postRevisions.createdAt), desc(postRevisions.id));
+}
+
+/**
+ * 公开生长日志使用的修订时间节点（严格脱敏）。
+ *
+ * 只返回 id、时间与当时正文字数摘要，不传输正文/标题/摘要/状态，
+ * 既避免泄露修改前的草稿内容，也减少数据库传输体积。
+ */
+export type PublicPostRevisionNode = {
+  id: number;
+  createdAt: Date;
+  charCount: number;
+};
+
+function boundRevisionLimit(limit: number): number {
+  return Number.isFinite(limit)
+    ? Math.max(1, Math.min(50, Math.floor(limit)))
+    : 20;
+}
+
+/**
+ * 按文章 id 查询**已公开可见**文章的修订时间节点。
+ *
+ * 与 posts 表做 INNER JOIN 并复用 publiclyVisibleBefore(cutoff)，
+ * 确保草稿、回收站或尚未到点的定时文章绝不会泄露修订记录。
+ */
+export async function listPublicPostRevisionsByPostId(
+  db: Db,
+  postId: number,
+  cutoff: Date,
+  limit = 20
+): Promise<PublicPostRevisionNode[]> {
+  const rows = await db
+    .select({
+      id: postRevisions.id,
+      createdAt: postRevisions.createdAt,
+      charCount: sql<number>`char_length(${postRevisions.body})::int`,
+    })
+    .from(postRevisions)
+    .innerJoin(posts, eq(postRevisions.postId, posts.id))
+    .where(and(publiclyVisibleBefore(cutoff), eq(posts.id, postId)))
+    .orderBy(desc(postRevisions.createdAt), desc(postRevisions.id))
+    .limit(boundRevisionLimit(limit));
+
+  return rows.map(row => ({
+    id: row.id,
+    createdAt: row.createdAt,
+    charCount: Number(row.charCount ?? 0),
+  }));
+}
+
+/**
+ * 按文章 slug 查询**已公开可见**文章的修订时间节点（严格脱敏）。
+ */
+export async function listPublicPostRevisionsBySlug(
+  db: Db,
+  slug: string,
+  cutoff: Date,
+  limit = 20
+): Promise<PublicPostRevisionNode[]> {
+  const rows = await db
+    .select({
+      id: postRevisions.id,
+      createdAt: postRevisions.createdAt,
+      charCount: sql<number>`char_length(${postRevisions.body})::int`,
+    })
+    .from(postRevisions)
+    .innerJoin(posts, eq(postRevisions.postId, posts.id))
+    .where(and(publiclyVisibleBefore(cutoff), eq(posts.slug, slug)))
+    .orderBy(desc(postRevisions.createdAt), desc(postRevisions.id))
+    .limit(boundRevisionLimit(limit));
+
+  return rows.map(row => ({
+    id: row.id,
+    createdAt: row.createdAt,
+    charCount: Number(row.charCount ?? 0),
+  }));
 }
 
 /** 查询单条历史版本快照 */

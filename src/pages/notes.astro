@@ -21,6 +21,7 @@ import { renderPostMarkdown } from "@/lib/postMarkdown";
 import { publicReadError, setPublicCache } from "@/lib/publicCache";
 import { listPublicNotes } from "@/lib/publicNotes";
 import { getNotes, getNoteTags } from "@/utils/getNotes";
+import { resolveNoteMood } from "@/utils/gardenMeta";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
 
@@ -104,36 +105,45 @@ try {
         </p>
       ) : (
         <ol class="border-base-300 ml-2 border-l">
-          {renderedNotes.map(({ note, html }) => (
-            <li class="relative pb-10 pl-6 last:pb-0">
-              <span
-                class="bg-base-100 border-primary/60 absolute -left-[5px] mt-1.5 size-[10px] rounded-full border-2"
-                aria-hidden="true"
-              />
+          {renderedNotes.map(({ note, html }) => {
+            const mood = resolveNoteMood(note.mood, t.garden);
+            return (
+              <li class="relative pb-10 pl-6 last:pb-0">
+                <span
+                  class="bg-base-100 border-primary/60 absolute -left-[5px] mt-1.5 size-[10px] rounded-full border-2"
+                  aria-hidden="true"
+                />
 
-              <div class="border-base-300 bg-base-100/80 rounded-box border p-4 sm:p-5">
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-                  <Datetime
-                    pubDatetime={note.publishedAt}
-                    timezone={config.site.timezone}
-                    size="sm"
-                  />
-                  {note.tags.map(tag => (
-                    <a
-                      href={`/notes?tag=${encodeURIComponent(tag)}`}
-                      class="badge badge-ghost badge-sm hover:badge-primary transition-colors"
-                    >
-                      {tag}
-                    </a>
-                  ))}
-                </div>
+                <div class="border-base-300 bg-base-100/80 rounded-box border p-4 sm:p-5">
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <Datetime
+                      pubDatetime={note.publishedAt}
+                      timezone={config.site.timezone}
+                      size="sm"
+                    />
+                    {mood && (
+                      <span class="border-base-300 bg-base-200/80 text-base-content-strong inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium">
+                        <span aria-hidden="true">{mood.icon}</span>
+                        <span>{mood.label}</span>
+                      </span>
+                    )}
+                    {note.tags.map(tag => (
+                      <a
+                        href={`/notes?tag=${encodeURIComponent(tag)}`}
+                        class="badge badge-ghost badge-sm hover:badge-primary transition-colors"
+                      >
+                        {tag}
+                      </a>
+                    ))}
+                  </div>
 
-                <div class="app-prose note-prose prose-sm sm:prose-base mt-3 max-w-2xl">
-                  <Fragment set:html={html} />
+                  <div class="app-prose note-prose prose-sm sm:prose-base mt-3 max-w-2xl">
+                    <Fragment set:html={html} />
+                  </div>
                 </div>
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ol>
       )
     }

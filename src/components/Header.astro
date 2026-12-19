@@ -115,6 +115,7 @@ const navItems = [
  * 归档页可以被 config 关掉，所以它是有条件的。
  */
 const moreItems = [
+  { path: "/series", label: t.garden.navSeries },
   { path: "/tags", label: t.nav.tags },
   ...(features.showArchives !== false
     ? [{ path: "/archives", label: t.nav.archives }]

@@ -1,0 +1,193 @@
+---
+/**
+ * 单个系列专栏详情页  /series/[slug]
+ * ============================================================
+ * 自包含页面：展示指定系列完整有序目录、成熟度徽章与阅读进度。
+ * SSR + 30s CDN 缓存；不存在的系列返回标准 404。
+ *
+ * 想删掉这个功能？连同 src/pages/series/ 与 src/utils/getSeries.ts 一起删除。
+ * ============================================================
+ */
+import { getRelativeLocaleUrl } from "astro:i18n";
+
+import Layout from "@/layouts/Layout.astro";
+import Header from "@/components/Header.astro";
+import Breadcrumb from "@/components/Breadcrumb.astro";
+import Main from "@/components/Main.astro";
+import Footer from "@/components/Footer.astro";
+import Datetime from "@/components/Datetime.astro";
+
+import { listPublicPosts } from "@/lib/publicPosts";
+import {
+  publicNotFound,
+  publicReadError,
+  setPublicCache,
+} from "@/lib/publicCache";
+import { getPostUrl } from "@/utils/getPostPaths";
+import { getSeriesBySlug } from "@/utils/getSeries";
+import { isGardenStage, resolveStageDisplay } from "@/utils/gardenMeta";
+import { slugifyStr } from "@/utils/slugify";
+import { tplStr, useTranslations } from "@/i18n";
+import config from "@/config";
+
+export const prerender = false;
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+const slug = Astro.params.slug ?? "";
+
+let posts: Awaited<ReturnType<typeof listPublicPosts>>;
+try {
+  posts = await listPublicPosts();
+} catch (error) {
+  return publicReadError("", error);
+}
+
+const series = getSeriesBySlug(posts, slug);
+if (!series) {
+  return publicNotFound();
+}
+
+setPublicCache(Astro.response.headers);
+
+const firstPostUrl = getPostUrl(series.firstPost.id, locale);
+const allSeriesUrl = getRelativeLocaleUrl(locale, "series");
+const pageDesc = tplStr(t.garden.seriesDetailDesc, { n: series.count });
+---
+
+<Layout
+  title={`${series.name} | ${t.garden.seriesTitle} | ${config.site.title}`}
+  description={pageDesc}
+>
+  <Header />
+  <Breadcrumb />
+
+  <Main pageTitle={series.name} pageDesc={pageDesc}>
+    <div
+      class="border-base-300 bg-base-100 rounded-box mb-8 flex flex-wrap items-center justify-between gap-4 border p-4 sm:p-5"
+    >
+      <div class="flex flex-wrap items-center gap-3 text-sm">
+        <span class="badge badge-primary badge-soft badge-sm tabular-nums">
+          {tplStr(t.garden.seriesPostCount, { n: series.count })}
+        </span>
+        <span class="text-base-content-faint font-mono text-xs">
+          /{series.slug}
+        </span>
+        <span class="text-base-content-faint text-xs">
+          {t.garden.seriesUpdatedAt}
+        </span>
+        <Datetime
+          pubDatetime={series.latestUpdatedAt}
+          timezone={config.site.timezone}
+          size="sm"
+        />
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <a href={allSeriesUrl} class="btn btn-ghost btn-sm">
+          {t.garden.seriesAllLink}
+        </a>
+        <a href={firstPostUrl} class="btn btn-primary btn-sm">
+          {t.garden.seriesStartReading}
+        </a>
+      </div>
+    </div>
+
+    <ol class="space-y-4">
+      {
+        series.posts.map((post, index) => {
+          const position = index + 1;
+          const displayOrder = post.data.seriesOrder ?? position;
+          const stage = isGardenStage(post.data.stage)
+            ? resolveStageDisplay(post.data.stage, t.garden)
+            : null;
+          const progressPercent = Math.round((position / series.count) * 100);
+
+          return (
+            <li class="border-base-300 bg-base-100 hover:border-primary/50 rounded-box border p-5 transition-colors motion-reduce:transition-none sm:p-6">
+              <div class="flex flex-col gap-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="bg-base-200 text-base-content-strong inline-flex items-center rounded-md px-2 py-0.5 font-mono text-xs font-semibold tabular-nums">
+                      {String(displayOrder).padStart(2, "0")}
+                    </span>
+                    <span class="text-base-content-faint text-xs tabular-nums">
+                      {tplStr(t.garden.seriesOrderLabel, { n: position })} ·{" "}
+                      {position}/{series.count}
+                    </span>
+                    {stage && (
+                      <span
+                        class:list={[
+                          "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium",
+                          stage.badgeClass,
+                        ]}
+                        title={stage.desc}
+                      >
+                        <span aria-hidden="true">{stage.icon}</span>
+                        <span>{stage.label}</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <Datetime
+                    pubDatetime={post.data.pubDatetime}
+                    modDatetime={post.data.modDatetime}
+                    timezone={config.site.timezone}
+                    size="sm"
+                  />
+                </div>
+
+                <h2 class="text-base-content text-lg leading-snug font-bold sm:text-xl">
+                  <a
+                    href={getPostUrl(post.id, locale)}
+                    class="hover:text-primary transition-colors motion-reduce:transition-none"
+                  >
+                    {post.data.title}
+                  </a>
+                </h2>
+
+                {post.data.description && (
+                  <p class="text-base-content-strong line-clamp-2 text-sm leading-7">
+                    {post.data.description}
+                  </p>
+                )}
+
+                <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  {post.data.tags.length > 0 ? (
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      {post.data.tags.slice(0, 4).map(tag => (
+                        <a
+                          href={getRelativeLocaleUrl(
+                            locale,
+                            `tags/${slugifyStr(tag)}/`
+                          )}
+                          class="badge badge-ghost badge-xs hover:badge-primary transition-colors motion-reduce:transition-none"
+                        >
+                          #{tag}
+                        </a>
+                      ))}
+                    </div>
+                  ) : (
+                    <span />
+                  )}
+
+                  <div
+                    class="bg-base-200 h-1.5 w-24 overflow-hidden rounded-full"
+                    aria-hidden="true"
+                  >
+                    <div
+                      class="bg-primary h-full rounded-full"
+                      style={`width: ${progressPercent}%`}
+                    />
+                  </div>
+                </div>
+              </div>
+            </li>
+          );
+        })
+      }
+    </ol>
+  </Main>
+
+  <Footer />
+</Layout>

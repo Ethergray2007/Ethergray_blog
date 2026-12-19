@@ -435,4 +435,75 @@ export default {
       "Keep at least one titled section with non-empty items.",
     loadFailed: "Could not load status and /now data. Please refresh.",
   },
+
+  garden: {
+    navSeries: "Series",
+
+    seriesTitle: "Series",
+    seriesDesc:
+      "Curated multi-part guides and learning paths in reading order.",
+    seriesEmpty: "No series yet. Browse all posts instead.",
+    seriesBackToPosts: "Browse all posts",
+    seriesAllLink: "All series",
+    seriesPostCount: "{{n}} posts",
+    seriesUpdatedAt: "Updated",
+    seriesStartReading: "Start from Part 1",
+    seriesViewDetail: "View series",
+    seriesDetailDesc: "{{n}} posts arranged in reading order.",
+    seriesOrderLabel: "Part {{n}}",
+
+    seriesNavLabel: "Series navigation",
+    seriesProgress: "Part {{current}} of {{total}}",
+    seriesTocToggle: "Show all posts in this series",
+    seriesPrev: "Previous in series",
+    seriesNext: "Next in series",
+    seriesCurrentTag: "Reading",
+
+    stageLabel: "Growth stage",
+    stageUnset: "Unset",
+    stageSeedling: "Seedling",
+    stageBudding: "Budding",
+    stageEvergreen: "Evergreen",
+    stageSeedlingDesc: "Early notes and raw ideas that may evolve rapidly.",
+    stageBuddingDesc: "Taking shape and actively refined through practice.",
+    stageEvergreenDesc: "Mature, well-tended note updated only as needed.",
+
+    relatedPostsTitle: "Related posts",
+    relatedSameSeries: "Same series",
+
+    growthLogTitle: "Growth log",
+    growthLogRevisionsCount: "{{n}} revisions",
+    growthLogInitialPublish: "First published",
+    growthLogLatestUpdate: "Latest update",
+    growthLogSnapshotItem: "Revision snapshot · ~{{chars}} chars",
+    growthLogNoRevisions: "No revision snapshots recorded since publication.",
+
+    moodLabel: "Mood",
+    moodPlaceholder: "Or enter a custom mood (optional, max 24 chars)",
+    moodClear: "Clear",
+    moodCoding: "Coding",
+    moodReading: "Reading",
+    moodWatching: "Watching",
+    moodMusic: "Listening",
+    moodThinking: "Thinking",
+    moodHappy: "Happy",
+
+    adminGardenSection: "Digital garden metadata (optional)",
+    fieldSeriesSlug: "Series slug",
+    seriesSlugPlaceholder: "e.g. opengl-101",
+    seriesSlugHint:
+      "Leave empty for standalone posts; posts sharing a slug form a series.",
+    fieldSeriesOrder: "Series order",
+    seriesOrderPlaceholder: "e.g. 1",
+    seriesOrderHint:
+      "Positive integer controlling reading order in the series.",
+    seriesOrderInvalid: "Series order must be a positive integer.",
+    fieldStage: "Growth stage",
+    stageHint: "Mark maturity stage (seedling / budding / evergreen).",
+
+    sproutToDraft: "Sprout to draft",
+    sprouting: "Sprouting…",
+    sproutedNotice: "Created seedling draft, opening editor…",
+    sproutFailed: "Failed to sprout note. Please try again.",
+  },
 } satisfies UIStrings;

@@ -37,7 +37,9 @@ import {
 } from "./auth.ts";
 import { asContext } from "./context.ts";
 import {
+  SERIES_SLUG_MAX_LENGTH,
   createPostSchema,
+  normalizeOptionalStage,
   parseOptionalDate,
   previewPostSchema,
   readJsonBody,
@@ -58,7 +60,7 @@ const PG_INT4_MAX = 2_147_483_647;
  * 中文标题会被 slugifyStr 保留成中文（所以网址里能直接看到中文）。
  * 转出来是空串、"." 或 ".." 时兜底成 "post"，避免生成坏网址。
  */
-function toSlug(input: string): string {
+export function toSlug(input: string): string {
   const slug = slugifyStr(input.trim());
 
   if (slug.length === 0 || slug === "." || slug === "..") {
@@ -73,13 +75,51 @@ function toSlug(input: string): string {
   return Array.from(slug).slice(0, POST_SLUG_MAX_LENGTH).join("");
 }
 
+/**
+ * 规范化可选的系列专栏 slug。
+ *
+ * 空串或 null 表示移出系列；非空值走与文章 slug 相同的 slugify 规范，
+ * 防止把带斜杠/空格/点号的脏路径写进 /series/:slug。
+ */
+function parseOptionalSeriesSlug(
+  raw: string | null | undefined
+):
+  | { ok: true; value: string | null | undefined }
+  | { ok: false; error: string } {
+  if (raw === undefined) {
+    return { ok: true, value: undefined };
+  }
+
+  if (raw === null) {
+    return { ok: true, value: null };
+  }
+
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return { ok: true, value: null };
+  }
+
+  const normalized = slugifyStr(trimmed);
+  if (normalized.length === 0 || normalized === "." || normalized === "..") {
+    return {
+      ok: false,
+      error: "系列标识格式不正确，请使用字母、数字或中文词组。",
+    };
+  }
+
+  return {
+    ok: true,
+    value: Array.from(normalized).slice(0, SERIES_SLUG_MAX_LENGTH).join(""),
+  };
+}
+
 /** 校验 status 是不是允许的取值 */
 function isPostStatus(value: unknown): value is "draft" | "published" {
   return value === POST_STATUS.draft || value === POST_STATUS.published;
 }
 
 /** 识别 slug 唯一索引冲突；Drizzle 会把驱动错误放在 cause 链上 */
-function isSlugUniqueViolation(error: unknown): boolean {
+export function isSlugUniqueViolation(error: unknown): boolean {
   let current: unknown = error;
 
   for (let depth = 0; depth < 5 && current; depth++) {
@@ -232,6 +272,18 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           };
         }
 
+        const seriesSlugResult = parseOptionalSeriesSlug(body.seriesSlug);
+
+        if (!seriesSlugResult.ok) {
+          set.status = 422;
+          return {
+            error: seriesSlugResult.error,
+            code: API_ERROR.badRequest,
+          };
+        }
+
+        const normalizedStage = normalizeOptionalStage(body.stage);
+
         const cleanTitle = body.title.trim();
         const slug = body.slug?.trim() ? toSlug(body.slug) : toSlug(cleanTitle);
 
@@ -254,6 +306,15 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
             tags: body.tags ?? [],
             status: isPostStatus(body.status) ? body.status : POST_STATUS.draft,
             featured: body.featured ?? false,
+            ...(seriesSlugResult.value !== undefined && {
+              seriesSlug: seriesSlugResult.value,
+            }),
+            ...(body.seriesOrder !== undefined && {
+              seriesOrder: body.seriesOrder,
+            }),
+            ...(normalizedStage !== undefined && {
+              stage: normalizedStage,
+            }),
             ...(publishedAtResult.value !== undefined && {
               publishedAt: publishedAtResult.value,
             }),
@@ -356,6 +417,18 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           };
         }
 
+        const seriesSlugResult = parseOptionalSeriesSlug(body.seriesSlug);
+
+        if (!seriesSlugResult.ok) {
+          set.status = 422;
+          return {
+            error: seriesSlugResult.error,
+            code: API_ERROR.badRequest,
+          };
+        }
+
+        const normalizedStage = normalizeOptionalStage(body.stage);
+
         if (body.title !== undefined) {
           body.title = body.title.trim();
         }
@@ -381,6 +454,15 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           ...(body.tags !== undefined && { tags: body.tags }),
           ...(body.slug !== undefined && { slug: body.slug }),
           ...(body.featured !== undefined && { featured: body.featured }),
+          ...(seriesSlugResult.value !== undefined && {
+            seriesSlug: seriesSlugResult.value,
+          }),
+          ...(body.seriesOrder !== undefined && {
+            seriesOrder: body.seriesOrder,
+          }),
+          ...(normalizedStage !== undefined && {
+            stage: normalizedStage,
+          }),
           ...(isPostStatus(body.status) && { status: body.status }),
           ...(publishedAtResult.value !== undefined && {
             publishedAt: publishedAtResult.value,

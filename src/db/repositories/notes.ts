@@ -44,6 +44,7 @@ export async function createNote(db: Db, input: NewNote): Promise<NoteRow> {
     .values({
       body: input.body,
       tags: input.tags ?? [],
+      mood: input.mood ?? null,
       publishedAt: input.publishedAt ?? now,
       createdAt: input.createdAt ?? input.publishedAt ?? now,
       updatedAt: input.updatedAt ?? input.publishedAt ?? now,
@@ -57,7 +58,7 @@ export async function createNote(db: Db, input: NewNote): Promise<NoteRow> {
 export async function updateNote(
   db: Db,
   id: number,
-  changes: Partial<Pick<NewNote, "body" | "tags" | "publishedAt">>
+  changes: Partial<Pick<NewNote, "body" | "tags" | "mood" | "publishedAt">>
 ): Promise<NoteRow | null> {
   const rows = await db
     .update(notes)
@@ -87,7 +88,12 @@ export async function deleteNote(db: Db, id: number): Promise<boolean> {
  */
 export async function importNoteIdempotent(
   db: Db,
-  input: { body: string; tags: string[]; publishedAt: Date }
+  input: {
+    body: string;
+    tags: string[];
+    mood?: string | null;
+    publishedAt: Date;
+  }
 ): Promise<{ note: NoteRow; created: boolean }> {
   const existing = await db
     .select()
@@ -104,6 +110,7 @@ export async function importNoteIdempotent(
   const created = await createNote(db, {
     body: input.body,
     tags: input.tags,
+    mood: input.mood ?? null,
     publishedAt: input.publishedAt,
     createdAt: input.publishedAt,
     updatedAt: input.publishedAt,

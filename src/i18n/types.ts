@@ -556,4 +556,81 @@ export interface UIStrings {
     nowValidationError: string;
     loadFailed: string;
   };
+  /** 数字花园：系列专栏、成熟度、相关文章、生长日志、说说心情与一键发芽 */
+  garden: {
+    /** 导航与面包屑 */
+    navSeries: string;
+
+    /** /series 列表页与 /series/[slug] 详情页 */
+    seriesTitle: string;
+    seriesDesc: string;
+    seriesEmpty: string;
+    seriesBackToPosts: string;
+    seriesAllLink: string;
+    seriesPostCount: string;
+    seriesUpdatedAt: string;
+    seriesStartReading: string;
+    seriesViewDetail: string;
+    seriesDetailDesc: string;
+    seriesOrderLabel: string;
+
+    /** 文章内系列导航 */
+    seriesNavLabel: string;
+    seriesProgress: string;
+    seriesTocToggle: string;
+    seriesPrev: string;
+    seriesNext: string;
+    seriesCurrentTag: string;
+
+    /** 文章成熟度（种子 / 萌芽 / 常青） */
+    stageLabel: string;
+    stageUnset: string;
+    stageSeedling: string;
+    stageBudding: string;
+    stageEvergreen: string;
+    stageSeedlingDesc: string;
+    stageBuddingDesc: string;
+    stageEvergreenDesc: string;
+
+    /** 相关文章 */
+    relatedPostsTitle: string;
+    relatedSameSeries: string;
+
+    /** 生长日志 */
+    growthLogTitle: string;
+    growthLogRevisionsCount: string;
+    growthLogInitialPublish: string;
+    growthLogLatestUpdate: string;
+    growthLogSnapshotItem: string;
+    growthLogNoRevisions: string;
+
+    /** 说说心情 */
+    moodLabel: string;
+    moodPlaceholder: string;
+    moodClear: string;
+    moodCoding: string;
+    moodReading: string;
+    moodWatching: string;
+    moodMusic: string;
+    moodThinking: string;
+    moodHappy: string;
+
+    /** 后台文章系列与成长阶段字段 */
+    adminGardenSection: string;
+    fieldSeriesSlug: string;
+    seriesSlugPlaceholder: string;
+    seriesSlugHint: string;
+    fieldSeriesOrder: string;
+    seriesOrderPlaceholder: string;
+    seriesOrderHint: string;
+    seriesOrderInvalid: string;
+    fieldStage: string;
+    stageHint: string;
+
+    /** 后台说说一键发芽 */
+    sproutToDraft: string;
+    sprouting: string;
+    sproutedNotice: string;
+    sproutFailed: string;
+  };
 }

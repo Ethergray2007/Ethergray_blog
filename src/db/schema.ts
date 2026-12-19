@@ -87,6 +87,15 @@ export const posts = pgTable(
     /** 是否首页精选 */
     featured: boolean("featured").notNull().default(false),
 
+    /** 所属系列专栏标识（如 webgl-101）；为空表示独立文章 */
+    seriesSlug: text("series_slug"),
+
+    /** 系列内排序号（正整数，升序阅读）；为空时按发布时间兜底 */
+    seriesOrder: integer("series_order"),
+
+    /** 数字花园成熟度：seedling（种子）| budding（萌芽）| evergreen（常青） */
+    stage: text("stage"),
+
     /** 发布时间。草稿阶段可以为空，发布时必须填；支持填写未来时间实现定时发布 */
     publishedAt: timestamp("published_at", { withTimezone: true }),
 
@@ -116,10 +125,21 @@ export const posts = pgTable(
       .on(table.status, table.publishedAt)
       .where(sql`${table.deletedAt} IS NULL`),
 
+    // 系列专栏按 series_slug 聚合并按 series_order 升序排列，部分索引跳过独立文章
+    index("posts_series_slug_order_idx")
+      .on(table.seriesSlug, table.seriesOrder)
+      .where(sql`${table.seriesSlug} IS NOT NULL`),
+
     // 在数据库层兜住合法状态值，避免拼错状态导致文章静默从公开站点消失
     check(
       "posts_status_allowed",
       sql`${table.status} IN ('draft', 'published')`
+    ),
+
+    // 在数据库层兜住数字花园成熟度取值，防止任意拼写混入
+    check(
+      "posts_stage_allowed",
+      sql`${table.stage} IS NULL OR ${table.stage} IN ('seedling', 'budding', 'evergreen')`
     ),
 
     /**
@@ -189,6 +209,8 @@ export const notes = pgTable(
     body: text("body").notNull(),
     /** 可选话题标签 */
     tags: text("tags").array().notNull().default([]),
+    /** 可选当下心情/状态标签（预设枚举 key 或 ≤24 字短中文） */
+    mood: text("mood"),
     /** 发布时间（时间线排序依据） */
     publishedAt: timestamp("published_at", { withTimezone: true })
       .notNull()
@@ -285,3 +307,12 @@ export const POST_STATUS = {
 } as const;
 
 export type PostStatus = (typeof POST_STATUS)[keyof typeof POST_STATUS];
+
+/** 文章成长阶段（数字花园成熟度）的可选值 */
+export const POST_STAGE = {
+  seedling: "seedling",
+  budding: "budding",
+  evergreen: "evergreen",
+} as const;
+
+export type PostStage = (typeof POST_STAGE)[keyof typeof POST_STAGE];

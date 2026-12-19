@@ -429,6 +429,69 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
           </div>
         </div>
 
+        {/* 数字花园属性：所属系列、系列序号、成长阶段 */}
+        <div
+          class="border-base-300 bg-base-200/40 rounded-box border p-4 sm:p-5"
+        >
+          <p class="text-base-content-muted mb-3 text-xs font-semibold">
+            {t.garden.adminGardenSection}
+          </p>
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div>
+              <label class="label" for="series-slug">
+                <span class="label-text">{t.garden.fieldSeriesSlug}</span>
+              </label>
+              <input
+                id="series-slug"
+                type="text"
+                maxlength="100"
+                placeholder={t.garden.seriesSlugPlaceholder}
+                class="input input-bordered input-sm w-full text-base sm:text-sm"
+              />
+              <p class="text-base-content-muted mt-1 text-xs">
+                {t.garden.seriesSlugHint}
+              </p>
+            </div>
+
+            <div>
+              <label class="label" for="series-order">
+                <span class="label-text">{t.garden.fieldSeriesOrder}</span>
+              </label>
+              <input
+                id="series-order"
+                type="number"
+                min="1"
+                max="99999"
+                step="1"
+                inputmode="numeric"
+                placeholder={t.garden.seriesOrderPlaceholder}
+                class="input input-bordered input-sm w-full text-base tabular-nums sm:text-sm"
+              />
+              <p class="text-base-content-muted mt-1 text-xs">
+                {t.garden.seriesOrderHint}
+              </p>
+            </div>
+
+            <div>
+              <label class="label" for="post-stage">
+                <span class="label-text">{t.garden.fieldStage}</span>
+              </label>
+              <select
+                id="post-stage"
+                class="select select-bordered select-sm w-full text-base sm:text-sm"
+              >
+                <option value="">{t.garden.stageUnset}</option>
+                <option value="seedling">🌱 {t.garden.stageSeedling}</option>
+                <option value="budding">🌿 {t.garden.stageBudding}</option>
+                <option value="evergreen">🌲 {t.garden.stageEvergreen}</option>
+              </select>
+              <p class="text-base-content-muted mt-1 text-xs">
+                {t.garden.stageHint}
+              </p>
+            </div>
+          </div>
+        </div>
+
         <div class="flex flex-wrap items-center gap-3">
           <button
             id="save"
@@ -542,6 +605,7 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       unsavedDot: t.admin.unsavedDot,
       savedClean: t.admin.savedClean,
       imageUploaded: t.admin.imageUploaded,
+      seriesOrderInvalid: t.garden.seriesOrderInvalid,
     },
   })}
 />
@@ -601,6 +665,11 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
   const clearPublishedAtBtn = document.querySelector<HTMLButtonElement>(
     "#clear-published-at"
   );
+  const seriesSlugInput =
+    document.querySelector<HTMLInputElement>("#series-slug");
+  const seriesOrderInput =
+    document.querySelector<HTMLInputElement>("#series-order");
+  const stageSelect = document.querySelector<HTMLSelectElement>("#post-stage");
   const saveButton = document.querySelector<HTMLButtonElement>("#save");
   const stickySaveButton =
     document.querySelector<HTMLButtonElement>("[data-sticky-save]");
@@ -735,6 +804,18 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
     }
   }
 
+  /** 解析系列序号输入：留空视为 null，非正整数返回校验失败 */
+  function parseSeriesOrderInput(): { ok: boolean; value: number | null } {
+    const raw = seriesOrderInput?.value.trim() ?? "";
+    if (!raw) return { ok: true, value: null };
+    if (!/^\d+$/.test(raw)) return { ok: false, value: null };
+    const parsed = Number(raw);
+    if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 99999) {
+      return { ok: false, value: null };
+    }
+    return { ok: true, value: parsed };
+  }
+
   /** 把表单内容收集成一个对象 */
   function collectForm(): Record<string, unknown> {
     const tags = [
@@ -746,6 +827,10 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       ),
     ];
 
+    const seriesOrderCheck = parseSeriesOrderInput();
+    const rawSeriesOrder = seriesOrderInput?.value.trim() ?? "";
+    const stageValue = stageSelect?.value.trim() ?? "";
+
     const payload: Record<string, unknown> = {
       title: titleInput?.value.trim() ?? "",
       slug: slugInput?.value.trim() ?? "",
@@ -754,6 +839,11 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       tags,
       status: statusSelect?.value ?? "draft",
       featured: featuredInput?.checked ?? false,
+      seriesSlug: seriesSlugInput?.value.trim() || null,
+      seriesOrder: seriesOrderCheck.ok
+        ? seriesOrderCheck.value
+        : rawSeriesOrder,
+      stage: stageValue || null,
     };
 
     const publishedIso = fromDateTimeLocal(publishedAtInput?.value ?? "");
@@ -791,6 +881,20 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
         typeof data.publishedAt === "string"
           ? toDateTimeLocal(data.publishedAt)
           : "";
+    }
+    if (seriesSlugInput) {
+      seriesSlugInput.value =
+        typeof data.seriesSlug === "string" ? data.seriesSlug : "";
+    }
+    if (seriesOrderInput) {
+      seriesOrderInput.value =
+        typeof data.seriesOrder === "number" ||
+        typeof data.seriesOrder === "string"
+          ? String(data.seriesOrder)
+          : "";
+    }
+    if (stageSelect) {
+      stageSelect.value = typeof data.stage === "string" ? data.stage : "";
     }
   }
 
@@ -1189,6 +1293,16 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
     if (publishedAtInput) {
       publishedAtInput.value = toDateTimeLocal(post.publishedAt);
     }
+    if (seriesSlugInput) {
+      seriesSlugInput.value = post.seriesSlug ?? "";
+    }
+    if (seriesOrderInput) {
+      seriesOrderInput.value =
+        post.seriesOrder !== null ? String(post.seriesOrder) : "";
+    }
+    if (stageSelect) {
+      stageSelect.value = post.stage ?? "";
+    }
 
     savedSnapshot = JSON.stringify(collectForm());
     updateLivePostLink(post);
@@ -1251,6 +1365,11 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       return;
     }
 
+    if (!parseSeriesOrderInput().ok) {
+      showError(cfg.texts.seriesOrderInvalid ?? "");
+      return;
+    }
+
     saving = true;
     updateUnsavedStatus();
 
@@ -1281,12 +1400,24 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
         slugInput.value = post.slug;
       }
 
+      const submittedSeriesSlug =
+        typeof data.seriesSlug === "string" ? data.seriesSlug : null;
+      if (
+        seriesSlugInput &&
+        (seriesSlugInput.value.trim() || null) === submittedSeriesSlug
+      ) {
+        seriesSlugInput.value = post.seriesSlug ?? "";
+      }
+
       // 若本次提交未指定发布时间而服务端自动补了发布时间，仅在输入框仍空时回填
       const submittedPublishedAt =
         typeof data.publishedAt === "string" ? data.publishedAt : null;
       const syncedSnapshot: Record<string, unknown> = {
         ...data,
         slug: post.slug,
+        seriesSlug: post.seriesSlug ?? null,
+        seriesOrder: post.seriesOrder ?? null,
+        stage: post.stage ?? null,
       };
       if (
         publishedAtInput &&

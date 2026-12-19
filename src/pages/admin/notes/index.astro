@@ -11,6 +11,7 @@
  */
 import Layout from "@/layouts/Layout.astro";
 import "@/styles/katex.css";
+import { MOOD_ICONS, PRESET_MOOD_KEYS } from "@/utils/gardenMeta";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
 
@@ -21,6 +22,22 @@ export const prerender = false;
 
 const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
+
+const presetMoodOptions = PRESET_MOOD_KEYS.map(key => {
+  const labels = {
+    coding: t.garden.moodCoding,
+    reading: t.garden.moodReading,
+    watching: t.garden.moodWatching,
+    music: t.garden.moodMusic,
+    thinking: t.garden.moodThinking,
+    happy: t.garden.moodHappy,
+  };
+  return {
+    key,
+    icon: MOOD_ICONS[key],
+    label: labels[key],
+  };
+});
 ---
 
 <Layout title={`${t.admin.notesTitle} | ${config.site.title}`}>
@@ -109,6 +126,44 @@ const t = useTranslations(locale);
         </div>
       </div>
 
+      {/* 快捷心情点选（可留空或自定义 ≤24 字） */}
+      <div class="flex flex-col gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-base-content-muted me-1 text-xs font-medium">
+            {t.garden.moodLabel}
+          </span>
+          {
+            presetMoodOptions.map(option => (
+              <button
+                type="button"
+                data-mood-preset={option.key}
+                aria-pressed="false"
+                class="btn btn-xs btn-ghost border-base-300 border font-normal"
+              >
+                <span aria-hidden="true">{option.icon}</span>
+                <span>{option.label}</span>
+              </button>
+            ))
+          }
+          <button
+            id="note-mood-clear"
+            type="button"
+            class="btn btn-ghost btn-xs text-base-content-muted"
+            hidden
+          >
+            {t.garden.moodClear}
+          </button>
+        </div>
+
+        <input
+          id="note-mood"
+          type="text"
+          maxlength="24"
+          placeholder={t.garden.moodPlaceholder}
+          class="input input-bordered input-sm w-full text-base sm:max-w-sm sm:text-sm"
+        />
+      </div>
+
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
         <input
           id="note-tags"
@@ -176,6 +231,17 @@ const t = useTranslations(locale);
     previewLoading: t.admin.previewLoading,
     previewEmpty: t.admin.previewEmpty,
     previewFailed: t.admin.previewFailed,
+    moodPlaceholder: t.garden.moodPlaceholder,
+    moodCoding: t.garden.moodCoding,
+    moodReading: t.garden.moodReading,
+    moodWatching: t.garden.moodWatching,
+    moodMusic: t.garden.moodMusic,
+    moodThinking: t.garden.moodThinking,
+    moodHappy: t.garden.moodHappy,
+    sproutToDraft: t.garden.sproutToDraft,
+    sprouting: t.garden.sprouting,
+    sproutedNotice: t.garden.sproutedNotice,
+    sproutFailed: t.garden.sproutFailed,
   })}
 />
 
@@ -189,6 +255,7 @@ const t = useTranslations(locale);
     type AdminNote,
   } from "@/utils/adminApi";
   import { confirmAdminAction } from "@/utils/adminConfirm";
+  import { resolveNoteMood } from "@/utils/gardenMeta";
   import { showToast } from "@/utils/toast";
 
   const texts = JSON.parse(
@@ -199,6 +266,12 @@ const t = useTranslations(locale);
   const form = document.querySelector<HTMLFormElement>("#note-form");
   const bodyInput = document.querySelector<HTMLTextAreaElement>("#note-body");
   const tagsInput = document.querySelector<HTMLInputElement>("#note-tags");
+  const moodInput = document.querySelector<HTMLInputElement>("#note-mood");
+  const moodClearBtn =
+    document.querySelector<HTMLButtonElement>("#note-mood-clear");
+  const moodPresetBtns = Array.from(
+    document.querySelectorAll<HTMLButtonElement>("[data-mood-preset]")
+  );
   const submitBtn = document.querySelector<HTMLButtonElement>("#note-submit");
   const noticeEl = document.querySelector<HTMLParagraphElement>("#note-notice");
   const statusEl =
@@ -225,6 +298,45 @@ const t = useTranslations(locale);
   let notes: AdminNote[] = [];
   let editingId: number | null = null;
   let notePreviewAbort: AbortController | undefined;
+
+  const moodTexts = {
+    moodCoding: texts.moodCoding ?? "写代码",
+    moodReading: texts.moodReading ?? "阅读中",
+    moodWatching: texts.moodWatching ?? "看番/观影",
+    moodMusic: texts.moodMusic ?? "听歌中",
+    moodThinking: texts.moodThinking ?? "思考中",
+    moodHappy: texts.moodHappy ?? "心情不错",
+  };
+
+  function syncComposerMoodUI(): void {
+    const current = (moodInput?.value ?? "").trim();
+    for (const btn of moodPresetBtns) {
+      const selected = btn.dataset.moodPreset === current;
+      btn.setAttribute("aria-pressed", String(selected));
+      btn.classList.toggle("btn-primary", selected);
+      btn.classList.toggle("btn-ghost", !selected);
+      btn.classList.toggle("border-base-300", !selected);
+    }
+    if (moodClearBtn) {
+      moodClearBtn.hidden = current.length === 0;
+    }
+  }
+
+  for (const btn of moodPresetBtns) {
+    btn.addEventListener("click", () => {
+      if (!moodInput) return;
+      const key = btn.dataset.moodPreset ?? "";
+      moodInput.value = moodInput.value.trim() === key ? "" : key;
+      syncComposerMoodUI();
+    });
+  }
+
+  moodInput?.addEventListener("input", syncComposerMoodUI);
+  moodClearBtn?.addEventListener("click", () => {
+    if (!moodInput) return;
+    moodInput.value = "";
+    syncComposerMoodUI();
+  });
 
   function parseTags(raw: string): string[] {
     return [
@@ -345,6 +457,14 @@ const t = useTranslations(locale);
         editTags.placeholder = texts.noteTagsPlaceholder ?? "";
         editTags.value = item.tags.join(", ");
 
+        const editMood = document.createElement("input");
+        editMood.type = "text";
+        editMood.maxLength = 24;
+        editMood.className =
+          "input input-bordered input-sm w-full text-base sm:text-sm";
+        editMood.placeholder = texts.moodPlaceholder ?? "";
+        editMood.value = item.mood ?? "";
+
         const btnRow = document.createElement("div");
         btnRow.className = "flex items-center justify-end gap-2";
 
@@ -378,6 +498,7 @@ const t = useTranslations(locale);
             const updated = await notesApi.update(item.id, {
               body: nextBody,
               tags: parseTags(editTags.value),
+              mood: editMood.value.trim() || null,
             });
             notes = notes.map(n => (n.id === item.id ? updated : n));
             editingId = null;
@@ -397,7 +518,7 @@ const t = useTranslations(locale);
         });
 
         btnRow.append(cancelBtn, saveBtn);
-        editWrap.append(editBody, editTags, btnRow);
+        editWrap.append(editBody, editTags, editMood, btnRow);
         li.append(editWrap);
       } else {
         const top = document.createElement("div");
@@ -411,6 +532,15 @@ const t = useTranslations(locale);
         time.textContent = formatDate(item.publishedAt);
         meta.append(time);
 
+        const resolvedMood = resolveNoteMood(item.mood, moodTexts);
+        if (resolvedMood) {
+          const moodBadge = document.createElement("span");
+          moodBadge.className =
+            "border-base-300 bg-base-200/80 text-base-content-strong inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium";
+          moodBadge.textContent = `${resolvedMood.icon} ${resolvedMood.label}`;
+          meta.append(moodBadge);
+        }
+
         for (const tag of item.tags) {
           const badge = document.createElement("span");
           badge.className = "badge badge-ghost badge-sm";
@@ -419,7 +549,35 @@ const t = useTranslations(locale);
         }
 
         const actions = document.createElement("div");
-        actions.className = "flex items-center gap-1";
+        actions.className = "flex flex-wrap items-center gap-1";
+
+        const sproutBtn = document.createElement("button");
+        sproutBtn.type = "button";
+        sproutBtn.className =
+          "btn btn-outline btn-xs text-primary border-primary/40 hover:btn-primary";
+        sproutBtn.textContent = `🌱 ${texts.sproutToDraft ?? "发芽成草稿"}`;
+        sproutBtn.addEventListener("click", async () => {
+          sproutBtn.disabled = true;
+          sproutBtn.textContent = texts.sprouting ?? "正在发芽……";
+          try {
+            const draft = await notesApi.sprout(item.id);
+            showNotice(texts.sproutedNotice ?? "");
+            location.assign(`/admin/posts/${draft.id}`);
+          } catch (error) {
+            if (error instanceof NotLoggedInError) {
+              location.replace("/admin");
+              return;
+            }
+            sproutBtn.disabled = false;
+            sproutBtn.textContent = `🌱 ${texts.sproutToDraft ?? "发芽成草稿"}`;
+            showNotice(
+              error instanceof Error
+                ? error.message
+                : (texts.sproutFailed ?? "发芽失败。"),
+              true
+            );
+          }
+        });
 
         const editBtn = document.createElement("button");
         editBtn.type = "button";
@@ -461,7 +619,7 @@ const t = useTranslations(locale);
           }
         });
 
-        actions.append(editBtn, delBtn);
+        actions.append(sproutBtn, editBtn, delBtn);
         top.append(meta, actions);
 
         const bodyPre = document.createElement("div");
@@ -519,10 +677,13 @@ const t = useTranslations(locale);
       const created = await notesApi.create({
         body,
         tags: parseTags(tagsInput?.value ?? ""),
+        mood: moodInput?.value.trim() || null,
       });
       notes = [created, ...notes];
       if (bodyInput) bodyInput.value = "";
       if (tagsInput) tagsInput.value = "";
+      if (moodInput) moodInput.value = "";
+      syncComposerMoodUI();
       await setNoteMode("edit");
       renderNotes();
       showNotice(texts.published ?? "");

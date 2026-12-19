@@ -1,0 +1,176 @@
+---
+/**
+ * 文章生长日志（成熟度说明 + 脱敏修订时间轴）
+ * ============================================================
+ * 自包含模块：只依赖脱敏后的 PublicPostRevision（id / createdAt / charCount）
+ * 与 gardenMeta.ts。默认折叠以保持阅读区克制；既无 stage 又无修订记录时不渲染。
+ *
+ * 想删掉这个功能？
+ *   1. 删掉这个文件
+ *   2. 删掉文章页里的 import 与 <GrowthLog /> 两行
+ * ============================================================
+ */
+import type { PublicPostRevision } from "@/lib/publicPosts";
+import {
+  isGardenStage,
+  resolveStageDisplay,
+  type GardenStage,
+} from "@/utils/gardenMeta";
+import { tplStr, useTranslations } from "@/i18n";
+import config from "@/config";
+
+type Props = {
+  stage?: GardenStage | null;
+  pubDatetime: Date;
+  modDatetime?: Date | null;
+  revisions: PublicPostRevision[];
+};
+
+const {
+  stage = null,
+  pubDatetime,
+  modDatetime = null,
+  revisions,
+} = Astro.props;
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+
+const stageDisplay = isGardenStage(stage)
+  ? resolveStageDisplay(stage, t.garden)
+  : null;
+const shouldRender = Boolean(stageDisplay) || revisions.length > 0;
+
+function formatTimestamp(date: Date): string {
+  return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en-GB", {
+    timeZone: config.site.timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+---
+
+{
+  shouldRender && (
+    <details class="border-base-300 bg-base-100 rounded-box group my-6 border">
+      <summary class="hover:text-primary flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-3.5 transition-colors select-none sm:px-5">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <span class="text-base-content text-sm font-semibold">
+            {t.garden.growthLogTitle}
+          </span>
+
+          {stageDisplay && (
+            <span
+              class:list={[
+                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium",
+                stageDisplay.badgeClass,
+              ]}
+            >
+              <span aria-hidden="true">{stageDisplay.icon}</span>
+              <span>{stageDisplay.label}</span>
+            </span>
+          )}
+
+          {revisions.length > 0 && (
+            <span class="text-base-content-faint text-xs tabular-nums">
+              {tplStr(t.garden.growthLogRevisionsCount, {
+                n: revisions.length,
+              })}
+            </span>
+          )}
+        </div>
+
+        <svg
+          class="text-base-content-faint size-4 shrink-0 transition-transform duration-200 group-open:rotate-180"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </summary>
+
+      <div class="border-base-300 border-t px-4 py-4 sm:px-5">
+        {stageDisplay && (
+          <p class="text-base-content-muted mb-4 text-sm leading-6">
+            <span class="me-1" aria-hidden="true">
+              {stageDisplay.icon}
+            </span>
+            <strong class="text-base-content font-semibold">
+              {stageDisplay.label}
+            </strong>
+            <span> · {stageDisplay.desc}</span>
+          </p>
+        )}
+
+        <ol class="border-base-300 ms-1.5 space-y-3 border-s ps-4 text-sm">
+          {modDatetime && (
+            <li class="relative flex flex-wrap items-baseline justify-between gap-2">
+              <span
+                class="bg-primary ring-base-100 absolute top-1.5 -left-[1.3125rem] size-2.5 rounded-full ring-2"
+                aria-hidden="true"
+              />
+              <span class="text-base-content-strong font-medium">
+                {t.garden.growthLogLatestUpdate}
+              </span>
+              <time
+                datetime={modDatetime.toISOString()}
+                class="text-base-content-faint font-mono text-xs tabular-nums"
+              >
+                {formatTimestamp(modDatetime)}
+              </time>
+            </li>
+          )}
+
+          {revisions.map(rev => (
+            <li class="relative flex flex-wrap items-baseline justify-between gap-2">
+              <span
+                class="bg-base-100 border-primary/60 absolute top-1.5 -left-[1.3125rem] size-2.5 rounded-full border-2"
+                aria-hidden="true"
+              />
+              <span class="text-base-content-muted tabular-nums">
+                {tplStr(t.garden.growthLogSnapshotItem, {
+                  chars: rev.charCount,
+                })}
+              </span>
+              <time
+                datetime={rev.createdAt.toISOString()}
+                class="text-base-content-faint font-mono text-xs tabular-nums"
+              >
+                {formatTimestamp(rev.createdAt)}
+              </time>
+            </li>
+          ))}
+
+          <li class="relative flex flex-wrap items-baseline justify-between gap-2">
+            <span
+              class="bg-success ring-base-100 absolute top-1.5 -left-[1.3125rem] size-2.5 rounded-full ring-2"
+              aria-hidden="true"
+            />
+            <span class="text-base-content-strong font-medium">
+              {t.garden.growthLogInitialPublish}
+            </span>
+            <time
+              datetime={pubDatetime.toISOString()}
+              class="text-base-content-faint font-mono text-xs tabular-nums"
+            >
+              {formatTimestamp(pubDatetime)}
+            </time>
+          </li>
+        </ol>
+
+        {revisions.length === 0 && (
+          <p class="text-base-content-faint mt-3 text-xs">
+            {t.garden.growthLogNoRevisions}
+          </p>
+        )}
+      </div>
+    </details>
+  )
+}

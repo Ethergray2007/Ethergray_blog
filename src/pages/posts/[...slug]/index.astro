@@ -1,5 +1,10 @@
 ---
-import { listPublicPosts, getPublicPost } from "@/lib/publicPosts";
+import {
+  listPublicPosts,
+  getPublicPost,
+  listPublicPostRevisions,
+  type PublicPostRevision,
+} from "@/lib/publicPosts";
 import { renderPostMarkdown } from "@/lib/postMarkdown";
 import {
   setPublicCache,
@@ -18,7 +23,10 @@ import Datetime from "@/components/Datetime.astro";
 import Tag from "@/components/Tag.astro";
 
 import { getPostUrl } from "@/utils/getPostPaths";
+import { getRelatedPosts } from "@/utils/getRelatedPosts";
+import { getPostSeriesContext } from "@/utils/getSeries";
 import { getSortedPosts } from "@/utils/getSortedPosts";
+import { isGardenStage, resolveStageDisplay } from "@/utils/gardenMeta";
 import { calculateReadingTime } from "@/utils/readingTime";
 import { slugifyStr } from "@/utils/slugify";
 import { toTransitionName } from "@/utils/toTransitionName";
@@ -30,6 +38,9 @@ import TableOfContents from "./_components/TableOfContents.astro";
 import CopyCodeButton from "./_components/CopyCodeButton.astro";
 import GiscusComments from "./_components/GiscusComments.astro";
 import PostMetrics from "./_components/PostMetrics.astro";
+import SeriesNav from "./_components/SeriesNav.astro";
+import RelatedPosts from "./_components/RelatedPosts.astro";
+import GrowthLog from "./_components/GrowthLog.astro";
 
 import { tplStr, useTranslations } from "@/i18n";
 import config from "@/config";
@@ -62,6 +73,16 @@ const adjacent = (index: number) =>
     : null;
 const prevPost = adjacent(currentIndex - 1);
 const nextPost = adjacent(currentIndex + 1);
+const seriesContext = getPostSeriesContext(sortedPosts, post);
+const relatedPosts = getRelatedPosts(post, sortedPosts, 3);
+
+let revisions: PublicPostRevision[] = [];
+try {
+  revisions = await listPublicPostRevisions(post.data.dbId);
+} catch {
+  // 生长日志属于增强信息，读取失败时降级为空而不影响正文渲染
+  revisions = [];
+}
 
 const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
@@ -76,7 +97,14 @@ const {
   timezone,
   tags,
   hideEditPost,
+  seriesSlug,
+  stage,
 } = post.data;
+
+const gardenStage = isGardenStage(stage) ? stage : null;
+const stageDisplay = gardenStage
+  ? resolveStageDisplay(gardenStage, t.garden)
+  : null;
 
 let rendered: Awaited<ReturnType<typeof renderPostMarkdown>>;
 try {
@@ -177,6 +205,20 @@ const ogImage = ogImageUrl
                 </span>
               )
             }
+            {
+              stageDisplay && (
+                <span
+                  class:list={[
+                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium",
+                    stageDisplay.badgeClass,
+                  ]}
+                  title={stageDisplay.desc}
+                >
+                  <span aria-hidden="true">{stageDisplay.icon}</span>
+                  <span>{stageDisplay.label}</span>
+                </span>
+              )
+            }
           </div>
           {
             description && (
@@ -187,6 +229,9 @@ const ogImage = ogImageUrl
           }
         </div>
       </header>
+
+      <!-- 系列专栏导航（不属于任何系列时不渲染） -->
+      <SeriesNav series={seriesContext} currentPostId={post.id} />
 
       <!-- 窄屏目录：在 xl 以下放在正文上方可折叠；宽屏交给右侧吸顶目录 -->
       {
@@ -261,6 +306,12 @@ const ogImage = ogImageUrl
           </div>
         </div>
       </section>
+
+      <!-- 生长日志（无成熟度且无修订快照时不渲染） -->
+      <GrowthLog stage={gardenStage} {pubDatetime} {modDatetime} {revisions} />
+
+      <!-- 相关文章（无相关文章时不渲染） -->
+      <RelatedPosts posts={relatedPosts} currentSeriesSlug={seriesSlug} />
 
       <!-- Divider -->
       <div class="my-6 sm:my-8">

@@ -12,8 +12,11 @@ import { toEntryData } from "../db/loaders/posts.ts";
 import {
   getPublicPostBySlug,
   listPublicPostMetadata,
+  listPublicPostRevisionsByPostId,
+  listPublicPostRevisionsBySlug,
   searchPublicPostMetadata,
   type PostMetadataRow,
+  type PublicPostRevisionNode,
 } from "../db/repositories/posts.ts";
 import type { PostRow } from "../db/schema.ts";
 import { postSchema, type PublicPostData } from "./postSchema.ts";
@@ -24,6 +27,8 @@ export type PublicPost = {
   body?: string;
   data: PublicPostData;
 };
+
+export type PublicPostRevision = PublicPostRevisionNode;
 
 function toPublicPost(row: PostMetadataRow | PostRow): PublicPost {
   return {
@@ -78,4 +83,29 @@ export async function searchPublicPosts(
       boundedLimit
     )
   ).map(toPublicPost);
+}
+
+/**
+ * 读取已发布文章的修订生长时间节点（按文章 id 或 slug 均可查询）。
+ *
+ * 严格脱敏，只返回修订 id、创建时间与字数摘要，供前台生长日志组件使用。
+ */
+export async function listPublicPostRevisions(
+  postIdOrSlug: number | string,
+  db: Db = getDb(),
+  now = new Date(),
+  limit = 20
+): Promise<PublicPostRevision[]> {
+  const cutoff = publicationCutoff(now);
+
+  if (typeof postIdOrSlug === "number") {
+    if (!Number.isSafeInteger(postIdOrSlug) || postIdOrSlug <= 0) {
+      return [];
+    }
+    return listPublicPostRevisionsByPostId(db, postIdOrSlug, cutoff, limit);
+  }
+
+  const slug = postIdOrSlug.trim();
+  if (!slug) return [];
+  return listPublicPostRevisionsBySlug(db, slug, cutoff, limit);
 }
