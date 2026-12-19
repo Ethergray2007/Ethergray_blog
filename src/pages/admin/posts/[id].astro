@@ -1298,7 +1298,7 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
     }
     if (seriesOrderInput) {
       seriesOrderInput.value =
-        post.seriesOrder !== null ? String(post.seriesOrder) : "";
+        typeof post.seriesOrder === "number" ? String(post.seriesOrder) : "";
     }
     if (stageSelect) {
       stageSelect.value = post.stage ?? "";

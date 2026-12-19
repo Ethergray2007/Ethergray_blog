@@ -192,7 +192,13 @@ await check(
   "renderNoteMarkdown 与 renderPostMarkdown 拥有独立 LRU 缓存桶，互不挤出",
   async () => {
     const probePost = "## 缓存桶隔离探针文章\n\n包含 {汉字|かんじ}。";
-    const probeNote = "缓存桶隔离探针说说：[[!轻量黑幕!]]。";
+    const probeNote = [
+      "缓存桶隔离探针说说：[[!轻量黑幕!]] 与 {境界|きょうかい}。",
+      "",
+      ":::spoiler 说说防剧透",
+      "剧透内容。",
+      ":::",
+    ].join("\n");
 
     const cachedPost = await renderPostMarkdown(probePost);
     const cachedNote = await renderNoteMarkdown(probeNote);
@@ -200,6 +206,10 @@ await check(
     assert.equal(await renderPostMarkdown(probePost), cachedPost);
     assert.equal(await renderNoteMarkdown(probeNote), cachedNote);
     assert.ok(cachedNote.html.includes("acg-spoiler-inline"));
+    assert.ok(cachedNote.html.includes('<details class="acg-spoiler">'));
+    assert.ok(
+      cachedNote.html.includes("<ruby>境界<rp>(</rp><rt>きょうかい</rt><rp>)</rp></ruby>")
+    );
 
     // 刷入 80 条不同说说（超过文章桶 64 条上限），文章桶里的探针必须仍在缓存中
     for (let i = 0; i < 80; i++) {

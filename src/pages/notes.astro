@@ -17,7 +17,7 @@ import Footer from "@/components/Footer.astro";
 import Main from "@/components/Main.astro";
 import Datetime from "@/components/Datetime.astro";
 
-import { renderPostMarkdown } from "@/lib/postMarkdown";
+import { renderNoteMarkdown } from "@/lib/postMarkdown";
 import { publicReadError, setPublicCache } from "@/lib/publicCache";
 import { listPublicNotes } from "@/lib/publicNotes";
 import { getNotes, getNoteTags } from "@/utils/getNotes";
@@ -54,7 +54,7 @@ try {
   renderedNotes = await Promise.all(
     visibleNotes.map(async note => ({
       note,
-      html: (await renderPostMarkdown(note.body)).html,
+      html: (await renderNoteMarkdown(note.body)).html,
     }))
   );
 } catch (error) {
@@ -104,7 +104,12 @@ try {
           {selectedTag ? t.notes.emptyForTag : t.notes.empty}
         </p>
       ) : (
-        <ol class="border-base-300 ml-2 border-l">
+        <ol
+          class="border-base-300 ml-2 border-l"
+          data-notes-list
+          data-spoiler-reveal-label={t.readingExtras.spoilerRevealHint}
+          data-spoiler-hide-label={t.readingExtras.spoilerHideHint}
+        >
           {renderedNotes.map(({ note, html }) => {
             const mood = resolveNoteMood(note.mood, t.garden);
             return (
@@ -195,4 +200,50 @@ try {
 
   document.addEventListener("astro:page-load", initNotesZoom);
   initNotesZoom();
+
+  /**
+   * 说说正文内的行内防剧透黑幕（.acg-spoiler-inline）点击与键盘切换。
+   * 块级 :::spoiler 由原生 <details> 接管，Ruby 由原生 <ruby> 渲染，这里补齐行内黑幕交互。
+   */
+  function initNoteInlineSpoilers() {
+    const list = document.querySelector<HTMLElement>("[data-notes-list]");
+    if (!list) return;
+
+    const revealLabel = list.dataset.spoilerRevealLabel ?? "";
+    const hideLabel = list.dataset.spoilerHideLabel ?? "";
+    const spoilers = list.querySelectorAll<HTMLElement>(".acg-spoiler-inline");
+
+    for (const spoiler of spoilers) {
+      if (spoiler.dataset.spoilerBound === "true") continue;
+      spoiler.dataset.spoilerBound = "true";
+
+      const syncHint = (revealed: boolean) => {
+        spoiler.dataset.revealed = revealed ? "true" : "false";
+        spoiler.setAttribute("aria-pressed", revealed ? "true" : "false");
+        if (revealed) {
+          spoiler.removeAttribute("aria-label");
+          if (hideLabel) spoiler.title = hideLabel;
+        } else if (revealLabel) {
+          spoiler.setAttribute("aria-label", revealLabel);
+          spoiler.title = revealLabel;
+        }
+      };
+
+      syncHint(spoiler.dataset.revealed === "true");
+
+      const toggle = () => {
+        syncHint(spoiler.dataset.revealed !== "true");
+      };
+
+      spoiler.addEventListener("click", toggle);
+      spoiler.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        toggle();
+      });
+    }
+  }
+
+  document.addEventListener("astro:page-load", initNoteInlineSpoilers);
+  initNoteInlineSpoilers();
 </script>
