@@ -303,6 +303,21 @@ export interface UIStrings {
     themeSwitchedLight: string;
     themeSwitchedDark: string;
   };
+  /** ACG 轻量排版、命令面板扩展动作与文末 RSS 引导 */
+  readingExtras: {
+    actionRandomPost: string;
+    randomPostEmpty: string;
+    randomPostFailed: string;
+    actionCalmMode: string;
+    actionCalmModeOn: string;
+    actionCalmModeOff: string;
+    calmModeEnabled: string;
+    calmModeDisabled: string;
+    rssCtaPrompt: string;
+    rssCtaAction: string;
+    spoilerRevealHint: string;
+    spoilerHideHint: string;
+  };
   a11y: {
     skipToContent: string;
     primaryNav: string;

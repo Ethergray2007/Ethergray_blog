@@ -1,4 +1,18 @@
 ---
+/**
+ * 博主文章快捷编辑入口（仅已登录博主可见）
+ * ============================================================
+ * 【为什么默认隐藏、由客户端异步查 /api/me 再显示】
+ * 1. 文章详情页享有 30 秒 Netlify CDN 缓存，服务端不读取 Cookie 判断登录态，
+ *    避免为了一个编辑链接破坏全站公开文章的 CDN 缓存命中率。
+ * 2. 普通访客看不到指向 /admin/posts/:id 的后台入口，减少视觉噪音与暴露面；
+ *    博主本人登录后客户端轻量验证 /api/me（无状态解 JWE Cookie，不查数据库），
+ *    命中后立即显示编辑链接。
+ *
+ * 想删掉？
+ *   删掉本文件，以及文章页里对应的 import 与 <EditPost /> 两处调用。
+ * ============================================================
+ */
 import type { PublicPost } from "@/lib/publicPosts";
 import IconEdit from "@/assets/icons/IconEdit.svg";
 import { useTranslations } from "@/i18n";
@@ -32,13 +46,68 @@ const t = useTranslations(Astro.currentLocale);
       href={href}
       target="_blank"
       rel="noopener noreferrer"
+      data-edit-post
+      hidden
       class:list={[
-        "hover:text-primary text-base-content-muted flex justify-baseline gap-1.5",
+        "hover:text-primary text-base-content-muted flex items-center justify-baseline gap-1.5",
         className,
       ]}
     >
-      <IconEdit class="inline-block" />
+      <IconEdit class="inline-block" aria-hidden="true" />
       <span>{t.post.editPage}</span>
     </a>
   )
 }
+
+<style>
+  /* 确保带有 Tailwind display 工具类（如 flex）时，hidden 属性依然彻底隐藏元素 */
+  [data-edit-post][hidden] {
+    display: none !important;
+  }
+</style>
+
+<script>
+  let pendingCheck: Promise<boolean> | null = null;
+
+  async function isOwnerSignedIn(): Promise<boolean> {
+    if (!pendingCheck) {
+      pendingCheck = fetch("/api/me", {
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(5_000),
+      })
+        .then(async res => {
+          if (!res.ok) return false;
+          const data = (await res.json().catch(() => null)) as {
+            user?: unknown;
+          } | null;
+          return Boolean(data?.user);
+        })
+        .catch(() => false)
+        .finally(() => {
+          pendingCheck = null;
+        });
+    }
+    return pendingCheck;
+  }
+
+  async function revealEditLinksForOwner(): Promise<void> {
+    const links = Array.from(
+      document.querySelectorAll<HTMLAnchorElement>("[data-edit-post]")
+    );
+    if (links.length === 0) return;
+
+    const signedIn = await isOwnerSignedIn();
+    if (!signedIn) return;
+
+    for (const link of links) {
+      if (link.isConnected) {
+        link.hidden = false;
+      }
+    }
+  }
+
+  document.addEventListener("astro:page-load", () => {
+    void revealEditLinksForOwner();
+  });
+  void revealEditLinksForOwner();
+</script>

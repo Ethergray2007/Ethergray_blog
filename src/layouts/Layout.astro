@@ -19,6 +19,8 @@ type Props = {
   canonicalURL?: string;
   ogType?: "website" | "article";
   showBackToTop?: boolean;
+  /** 仅首页预加载首屏海报以优化 LCP；未显式传入时自动按首页路由判断 */
+  preloadHeroImage?: boolean;
 };
 
 const { site } = config;
@@ -38,7 +40,13 @@ const {
   canonicalURL = new URL(Astro.url.pathname, Astro.site).href,
   ogType = "website",
   showBackToTop = true,
+  preloadHeroImage,
 } = Astro.props;
+
+const normalizedPath = Astro.url.pathname.replace(/\/+$/, "") || "/";
+const homeBasePath = getAssetPath("").replace(/\/+$/, "") || "/";
+const shouldPreloadHeroImage =
+  preloadHeroImage ?? normalizedPath === homeBasePath;
 
 const socialImageURL = new URL(ogImage, Astro.site ?? Astro.url);
 
@@ -102,6 +110,18 @@ const atomHref = getAssetPath("atom.xml");
       /* 等宽字体仅用于代码块和数字，正文走系统无衬线栈，不做首屏 preload 避免争抢带宽。 */
     }
     <Font cssVariable="--font-google-sans-code" />
+
+    {
+      /* 仅首页预加载首屏静态海报以提升 LCP，非首页不产生冗余网络请求。 */
+      shouldPreloadHeroImage && (
+        <link
+          rel="preload"
+          as="image"
+          href={getAssetPath("hero-bg.jpg")}
+          fetchpriority="high"
+        />
+      )
+    }
 
     <title>{title}</title>
 
@@ -214,6 +234,15 @@ const atomHref = getAssetPath("atom.xml");
         window.__theme = {
           value: theme,
         };
+
+        // 首帧同步恢复纯净阅读模式，避免加载后氛围层闪现一下再消失。
+        try {
+          if (localStorage.getItem("ethergray-calm-mode") === "true") {
+            root.setAttribute("data-calm-mode", "true");
+          }
+        } catch {
+          // 忽略无痕模式或存储受限
+        }
       })();
     </script>
 

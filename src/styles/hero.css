@@ -107,16 +107,15 @@
   background-color: #08090f;
 
   /*
-   * 模糊值由 Hero.astro 的脚本按滚动距离写入（0 → 6px）。
-   * 默认 0：页面在顶部时背景是清晰的，往下滚才逐渐虚化 ——
-   * 这样内容浮上来时有"退到后面"的层次感，比单纯变暗好。
-   *
-   * ⚠️ 变量必须**设在这里**（而不是 .hero__video 上）：
-   * filter 挂在这一层，内部的视频和网格会一起被模糊，
-   * 整块背景是同一个焦距。分开设的话视频糊了、网格还清楚。
+   * 滚动层次由三个变量协作完成（Hero.astro 写入）：
+   *   --hero-blur          仅在桌面端作用于静态背景图 .hero__bg（不挂在包裹 <video> 的容器上），
+   *                        避免浏览器对正在解码的视频逐帧重栅格化滤镜。
+   *   --hero-video-opacity 下滑时把视频层平滑淡出（纯合成层 opacity），露出下方虚化的静态海报。
+   *   --hero-scroll-dim    独立的静态滚动压暗遮罩透明度，移动端与桌面端共用、零滤镜重绘成本。
    */
   --hero-blur: 0px;
-  filter: blur(var(--hero-blur));
+  --hero-video-opacity: 1;
+  --hero-scroll-dim: 0;
 }
 
 /**
@@ -124,7 +123,7 @@
  *
  * 两个用途：
  *   1. 视频加载出来之前的首帧（避免一片黑）
- *   2. 视频加载失败时的降级
+ *   2. 视频加载失败 / 减弱动效 / 纯净阅读模式下的静帧，以及桌面下滑时的虚化承接层
  *
  * 【为什么用 CSS background 而不是 <img>】
  * 它是纯装饰、不需要 alt、也不需要被搜索引擎索引；
@@ -140,14 +139,22 @@
   background-repeat: no-repeat;
 }
 
+@media (min-width: 64rem) {
+  .hero__bg {
+    filter: blur(var(--hero-blur));
+  }
+}
+
 /**
  * 视频层容器。
  * 它自己空的、透明的，只负责把动态插进来的 <video> 框住。
+ * 滚动时只改合成层 opacity，避免对播放中的视频应用 CSS blur 造成掉帧。
  */
 .hero__video-layer {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  opacity: var(--hero-video-opacity);
 }
 
 /**
@@ -197,6 +204,16 @@
     rgb(6 7 13 / 0.38) 70%,
     rgb(6 7 13 / 0.6) 100%
   );
+}
+
+/* 独立静态滚动压暗遮罩：仅走合成层 opacity，替代高开销的视频 blur 滤镜。 */
+.hero__scrim::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: #06070d;
+  opacity: var(--hero-scroll-dim);
+  pointer-events: none;
 }
 
 /**
@@ -572,7 +589,31 @@
     transform: none;
   }
 
-  .hero-bg-layer {
+  .hero-bg-layer,
+  .hero__bg {
     filter: none;
   }
+}
+
+html[data-calm-mode="true"] .hero-scroll-hint {
+  animation: none;
+}
+
+html[data-calm-mode="true"] .hero-link,
+html[data-calm-mode="true"] .hero-read-link {
+  transition: none;
+}
+
+html[data-calm-mode="true"] .hero-link:active {
+  transform: none;
+}
+
+html[data-calm-mode="true"] .hero-bg-layer,
+html[data-calm-mode="true"] .hero__bg {
+  filter: none;
+}
+
+html[data-calm-mode="true"] .hero__video-layer,
+html[data-calm-mode="true"] .hero__grid {
+  display: none;
 }

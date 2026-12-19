@@ -1,12 +1,12 @@
 ---
 import type { PublicPost } from "@/lib/publicPosts";
-import { getRelativeLocaleUrl } from "astro:i18n";
 
 import { getPostUrl } from "@/utils/getPostPaths";
 import { slugifyStr } from "@/utils/slugify";
 import { toTransitionName } from "@/utils/toTransitionName";
 
 import Datetime from "./Datetime.astro";
+import Tag from "./Tag.astro";
 
 type Props = {
   variant?: "h2" | "h3";
@@ -49,22 +49,19 @@ const postUrl = getPostUrl(id, Astro.currentLocale);
         )
       }
 
-      <!-- 标签靠底对齐，让并排卡片的摘要长短不同也能维持稳定的阅读基线。 -->
+      <!-- 复用全站统一的 <Tag> 胶囊组件；禁用列表内重复 view-transition-name 冲突。 -->
       {
         tags.length > 0 && (
-          <div class="border-base-300 mt-auto flex flex-wrap gap-2 border-t pt-5">
+          <ul class="border-base-300 mt-auto flex flex-wrap gap-2 border-t pt-5">
             {tags.slice(0, 4).map(tag => (
-              <a
-                href={getRelativeLocaleUrl(
-                  Astro.currentLocale ?? "zh",
-                  `tags/${slugifyStr(tag)}`
-                )}
-                class="post-card-tag badge badge-sm border-base-300 bg-base-200 text-base-content-muted hover:badge-primary focus-visible:badge-primary h-auto min-h-7 max-w-full px-3 py-1.5 transition-colors motion-reduce:transition-none"
-              >
-                <span class="truncate">{tag}</span>
-              </a>
+              <Tag
+                tag={slugifyStr(tag)}
+                tagName={tag}
+                size="sm"
+                enableTransition={false}
+              />
             ))}
-          </div>
+          </ul>
         )
       }
     </div>
@@ -76,9 +73,5 @@ const postUrl = getPostUrl(id, Astro.currentLocale);
   .post-card :global(a:focus-visible) {
     outline: 2px solid var(--color-primary);
     outline-offset: 4px;
-  }
-
-  .post-card-tag {
-    border-radius: var(--radius-selector);
   }
 </style>

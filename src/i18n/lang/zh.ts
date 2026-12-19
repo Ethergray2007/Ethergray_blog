@@ -182,6 +182,21 @@ export default {
     themeSwitchedDark: "已切换为深色模式",
   },
 
+  readingExtras: {
+    actionRandomPost: "随便逛逛（随机读一篇）",
+    randomPostEmpty: "暂时还没有已发布的文章可逛。",
+    randomPostFailed: "随机选文失败，请稍后再试。",
+    actionCalmMode: "纯净阅读模式",
+    actionCalmModeOn: "纯净阅读模式（已开启 · 点击关闭）",
+    actionCalmModeOff: "纯净阅读模式（已关闭 · 点击开启）",
+    calmModeEnabled: "已开启纯净阅读模式",
+    calmModeDisabled: "已关闭纯净阅读模式",
+    rssCtaPrompt: "喜欢这篇文章？通过 RSS 订阅本站更新",
+    rssCtaAction: "前往 RSS 订阅",
+    spoilerRevealHint: "点击或按回车展开剧透内容",
+    spoilerHideHint: "点击或按回车重新遮住剧透内容",
+  },
+
   a11y: {
     skipToContent: "跳转到主要内容",
     primaryNav: "主导航",

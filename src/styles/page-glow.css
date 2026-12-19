@@ -249,8 +249,12 @@
 }
 
 /**
- * 打印时关掉。彩色斜纹打进纸里既费墨又没有信息量。
+ * 纯净阅读模式与打印时关闭极光射线。
  */
+html[data-calm-mode="true"] .page-glow {
+  display: none;
+}
+
 @media print {
   .page-glow {
     display: none;

@@ -1,0 +1,51 @@
+---
+/**
+ * 文末克制 RSS 订阅引导卡片
+ * ============================================================
+ * 自包含模块：只依赖 astro:i18n、i18n 文案（readingExtras）与 IconArrowRight。
+ * 纯静态 HTML + CSS，零客户端脚本，不打扰正文阅读。
+ *
+ * 想删掉这个功能？
+ *   1. 删掉本文件
+ *   2. 删掉 src/pages/posts/[...slug]/index.astro 里的 import 与 <PostRssCta /> 两行
+ * ============================================================
+ */
+import { getRelativeLocaleUrl } from "astro:i18n";
+
+import IconArrowRight from "@/assets/icons/IconArrowRight.svg";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+const rssUrl = getRelativeLocaleUrl(locale, "rss");
+---
+
+<aside
+  aria-label={t.nav.rss}
+  class="border-base-300 bg-base-100/80 rounded-box mt-6 flex flex-col gap-3 border px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+>
+  <div class="flex items-center gap-3">
+    <span
+      class="bg-primary/10 text-primary inline-grid size-8 shrink-0 place-items-center rounded-full"
+      aria-hidden="true"
+    >
+      <svg class="size-4" viewBox="0 0 24 24" fill="currentColor">
+        <path
+          d="M6.18 17.82a2.18 2.18 0 1 1-4.36 0 2.18 2.18 0 0 1 4.36 0ZM1.82 8.4v3.05a9.7 9.7 0 0 1 9.69 9.69h3.05c0-7.04-5.7-12.74-12.74-12.74Zm0-6.4v3.05C12.44 5.05 20.9 13.5 20.9 24h3.05C23.95 11.82 14.13 2 1.82 2Z"
+        ></path>
+      </svg>
+    </span>
+    <p class="text-base-content-strong text-sm leading-6">
+      {t.readingExtras.rssCtaPrompt}
+    </p>
+  </div>
+
+  <a
+    href={rssUrl}
+    class="text-primary hover:text-primary/80 inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold transition-colors motion-reduce:transition-none"
+  >
+    <span>{t.readingExtras.rssCtaAction}</span>
+    <IconArrowRight class="size-4 rtl:-rotate-180" aria-hidden="true" />
+  </a>
+</aside>

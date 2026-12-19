@@ -17,6 +17,7 @@ import {
   transformerNotationWordHighlight,
 } from "@shikijs/transformers";
 import { transformerFileName } from "../utils/transformers/fileName.js";
+import { remarkAcg } from "../utils/markdown/remarkAcg.ts";
 
 type MarkdownNode = {
   type: string;
@@ -54,20 +55,37 @@ function remarkMermaid() {
   };
 }
 
+const sharedShikiConfig = {
+  themes: { light: "min-light", dark: "night-owl" },
+  defaultColor: false,
+  wrap: false,
+  transformers: [
+    transformerFileName({ style: "v2", hideDot: false }),
+    transformerNotationHighlight(),
+    transformerNotationWordHighlight(),
+    transformerNotationDiff({ matchAlgorithm: "v3" }),
+  ],
+} satisfies NonNullable<AstroUserConfig["markdown"]>["shikiConfig"];
+
 export const markdownConfig = {
   processor: unified({
-    remarkPlugins: [remarkMath, remarkMermaid],
+    // 顺序说明：remarkMath 先解析公式节点，remarkAcg 再处理防剧透/Ruby 并严格跳过公式与代码块，
+    // 最后 remarkMermaid 把 mermaid 代码块转为 <pre class="mermaid">。
+    remarkPlugins: [remarkMath, remarkAcg, remarkMermaid],
     rehypePlugins: [rehypeCallouts, rehypeKatex],
   }),
-  shikiConfig: {
-    themes: { light: "min-light", dark: "night-owl" },
-    defaultColor: false,
-    wrap: false,
-    transformers: [
-      transformerFileName({ style: "v2", hideDot: false }),
-      transformerNotationHighlight(),
-      transformerNotationWordHighlight(),
-      transformerNotationDiff({ matchAlgorithm: "v3" }),
-    ],
-  },
+  shikiConfig: sharedShikiConfig,
+} satisfies NonNullable<AstroUserConfig["markdown"]>;
+
+/**
+ * 说说（/notes）专用轻量 Markdown 管线。
+ * 与文章管线拆分声明：后续只面向长文的重型互动围栏仅挂到 markdownConfig，
+ * 不拖慢短说说列表渲染，也与文章缓存桶隔离。
+ */
+export const noteMarkdownConfig = {
+  processor: unified({
+    remarkPlugins: [remarkMath, remarkAcg, remarkMermaid],
+    rehypePlugins: [rehypeCallouts, rehypeKatex],
+  }),
+  shikiConfig: sharedShikiConfig,
 } satisfies NonNullable<AstroUserConfig["markdown"]>;

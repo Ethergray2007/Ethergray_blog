@@ -41,6 +41,7 @@ import PostMetrics from "./_components/PostMetrics.astro";
 import SeriesNav from "./_components/SeriesNav.astro";
 import RelatedPosts from "./_components/RelatedPosts.astro";
 import GrowthLog from "./_components/GrowthLog.astro";
+import PostRssCta from "./_components/PostRssCta.astro";
 
 import { tplStr, useTranslations } from "@/i18n";
 import config from "@/config";
@@ -251,6 +252,8 @@ const ogImage = ogImageUrl
         data-copy-code-label={t.post.copyCode}
         data-copied-label={t.post.copied}
         data-copy-failed-label={t.post.copyFailed}
+        data-spoiler-reveal-label={t.readingExtras.spoilerRevealHint}
+        data-spoiler-hide-label={t.readingExtras.spoilerHideHint}
       >
         <div class="min-w-0 px-5 py-7 sm:px-9 sm:py-10">
           <div
@@ -275,9 +278,7 @@ const ogImage = ogImageUrl
             <!-- Mobile edit -->
             {
               !hideEditPost && config.features.editPost?.enabled && (
-                <div class="sm:hidden">
-                  <EditPost {hideEditPost} {post} />
-                </div>
+                <EditPost {hideEditPost} {post} class="sm:hidden" />
               )
             }
 
@@ -306,6 +307,9 @@ const ogImage = ogImageUrl
           </div>
         </div>
       </section>
+
+      <!-- 文末克制 RSS 订阅引导 -->
+      <PostRssCta />
 
       <!-- 生长日志（无成熟度且无修订快照时不渲染） -->
       <GrowthLog stage={gardenStage} {pubDatetime} {modDatetime} {revisions} />
@@ -717,4 +721,55 @@ const ogImage = ogImageUrl
 
   document.addEventListener("astro:page-load", initZoom);
   initZoom();
+
+  /**
+   * 行内防剧透黑幕（.acg-spoiler-inline）点击与键盘（Enter / Space）切换。
+   * 由 remarkAcg.ts 输出语义化 role="button" + tabindex="0"，这里补齐揭开/重新遮盖交互。
+   */
+  function initInlineSpoilers() {
+    const article = document.getElementById("article");
+    if (!article) return;
+
+    const revealLabel = article.dataset.spoilerRevealLabel ?? "";
+    const hideLabel = article.dataset.spoilerHideLabel ?? "";
+    const spoilers = article.querySelectorAll<HTMLElement>(
+      ".acg-spoiler-inline"
+    );
+
+    for (const spoiler of spoilers) {
+      if (spoiler.dataset.spoilerBound === "true") continue;
+      spoiler.dataset.spoilerBound = "true";
+
+      const syncHint = (revealed: boolean) => {
+        spoiler.dataset.revealed = revealed ? "true" : "false";
+        spoiler.setAttribute("aria-pressed", revealed ? "true" : "false");
+        // 未揭开时用 aria-label 遮蔽剧透原文避免读屏提前念出；揭开后移除 aria-label 让读屏正常朗读正文。
+        if (revealed) {
+          spoiler.removeAttribute("aria-label");
+          if (hideLabel) spoiler.title = hideLabel;
+        } else {
+          if (revealLabel) {
+            spoiler.setAttribute("aria-label", revealLabel);
+            spoiler.title = revealLabel;
+          }
+        }
+      };
+
+      syncHint(spoiler.dataset.revealed === "true");
+
+      const toggle = () => {
+        syncHint(spoiler.dataset.revealed !== "true");
+      };
+
+      spoiler.addEventListener("click", toggle);
+      spoiler.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        toggle();
+      });
+    }
+  }
+
+  document.addEventListener("astro:page-load", initInlineSpoilers);
+  initInlineSpoilers();
 </script>

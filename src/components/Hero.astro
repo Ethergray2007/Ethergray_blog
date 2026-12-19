@@ -199,42 +199,57 @@ const heroLinks = [
 </section>
 
 <script>
+  import { CALM_MODE_EVENT_NAME } from "@/utils/commandPalette";
+
   /**
-   * 标题视差淡出 + 背景模糊渐进。
+   * 标题视差淡出 + 轻量滚动层次过渡。
    *
    * 三个数值都照参考站（Firefly）的源码：
    *   TITLE_FADE_RATIO   0.5   滚到半个视口高时标题完全淡出
-   *   BLUR_RAMP_SCROLL   300   下滑 300px 内模糊从 0 升到最大
+   *   BLUR_RAMP_SCROLL   300   下滑 300px 内过渡到最大压暗 / 虚化
    *   BLUR_QUANTIZE_STEP 2     模糊量化步长
    *
-   * 【为什么要量化模糊值】
-   * backdrop-filter / filter 的每次变化都会让浏览器**重新栅格化**
-   * 整块背景 —— 那是个很贵的操作。如果每帧都写一个新值，
-   * 滚动会明显掉帧。量化到 2px 步长之后，同样的滚动距离里
-   * 重栅格化的次数少一半以上，肉眼看不出差别。
-   *
-   * 【为什么要记忆上一次的值】
-   * 滚动事件里大部分帧的 transform/opacity 其实没变
-   *（比如已经淡出到底、或者在顶部静止）。
-   * 每次都写一遍会让浏览器反复标记合成层为"脏"，
-   * 白白消耗。先比一次再写，几乎零成本。
-   *
-   * 【为什么用 requestAnimationFrame 节流】
-   * scroll 事件在滚动时触发频率高于屏幕刷新率。
-   * 直接在里面改样式 = 一帧内改好几次，后面的都白做。
-   * 用一个 ticking 标志把它压到"每帧最多一次"。
+   * 【性能优化：为什么不再给包含 <video> 的整层加 blur】
+   * 直接把 filter: blur() 挂在包裹 <video> 的容器上，会导致浏览器每解码一帧视频就
+   * 重新栅格化整屏滤镜。现在拆分职责：
+   *   · 桌面端（>= 64rem）：只在静态图 .hero__bg 上应用量化后的 --hero-blur，
+   *     同时通过纯合成层 opacity 把视频层平滑淡出；滚出首屏后自动暂停视频释放解码开销
+   *   · 移动端（< 64rem）：不启用 blur，只驱动静态压暗遮罩 --hero-scroll-dim
+   *   · prefers-reduced-motion 或纯净阅读模式（data-calm-mode="true"）：
+   *     停用视频、视差与模糊，只保留静态海报
    */
   const TITLE_FADE_RATIO = 0.5;
   const BLUR_RAMP_SCROLL = 300;
   const BLUR_QUANTIZE_STEP = 2;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const desktopBlurMedia = window.matchMedia("(min-width: 64rem)");
 
   let ticking = false;
   let lastTransform = "";
   let lastOpacity = "";
   let lastBlur = "";
+  let lastVideoOpacity = "";
+  let lastScrollDim = "";
   let heroVideo: HTMLVideoElement | null = null;
-  let motionPaused = reducedMotion.matches;
+  let motionPaused = false;
+
+  function isCalmMode(): boolean {
+    return document.documentElement.dataset.calmMode === "true";
+  }
+
+  function computeMotionPaused(): boolean {
+    return reducedMotion.matches || isCalmMode();
+  }
+
+  function syncHeroVideoPlayback(scrollY: number): void {
+    if (!heroVideo || motionPaused) return;
+    const outOfView = scrollY >= window.innerHeight;
+    if (outOfView && !heroVideo.paused) {
+      heroVideo.pause();
+    } else if (!outOfView && heroVideo.paused) {
+      void heroVideo.play().catch(() => undefined);
+    }
+  }
 
   function updateHeroScroll() {
     const overlay = document.querySelector<HTMLElement>(".hero-overlay");
@@ -253,9 +268,19 @@ const heroLinks = [
         overlay.style.opacity = opacity;
       }
 
-      if (bgLayer && lastBlur !== "0px") {
-        lastBlur = "0px";
-        bgLayer.style.setProperty("--hero-blur", "0px");
+      if (bgLayer) {
+        if (lastBlur !== "0px") {
+          lastBlur = "0px";
+          bgLayer.style.setProperty("--hero-blur", "0px");
+        }
+        if (lastVideoOpacity !== "1") {
+          lastVideoOpacity = "1";
+          bgLayer.style.setProperty("--hero-video-opacity", "1");
+        }
+        if (lastScrollDim !== "0") {
+          lastScrollDim = "0";
+          bgLayer.style.setProperty("--hero-scroll-dim", "0");
+        }
       }
 
       return;
@@ -277,20 +302,36 @@ const heroLinks = [
     }
 
     /*
-     * 背景模糊渐进。
-     * 只在这一层存在时（首页）才写 —— 其他页面没有 .hero-bg-layer。
+     * 滚动背景层次：
+     * 仅在首页存在 .hero-bg-layer 时写入；桌面端静态图渐进模糊 + 视频层淡出，
+     * 移动端只走合成层遮罩压暗，零视频重栅格化成本。
      */
     if (bgLayer) {
-      const rawBlur = Math.min(scrollY / BLUR_RAMP_SCROLL, 1) * 6;
-      const quantized =
-        Math.round(rawBlur / BLUR_QUANTIZE_STEP) * BLUR_QUANTIZE_STEP;
-      const blur = `${quantized}px`;
+      const ramp = Math.min(scrollY / BLUR_RAMP_SCROLL, 1);
+      const scrollDim = (ramp * 0.32).toFixed(3);
+      if (scrollDim !== lastScrollDim) {
+        lastScrollDim = scrollDim;
+        bgLayer.style.setProperty("--hero-scroll-dim", scrollDim);
+      }
 
+      const enableDesktopBlur = desktopBlurMedia.matches;
+      const quantized = enableDesktopBlur
+        ? Math.round((ramp * 6) / BLUR_QUANTIZE_STEP) * BLUR_QUANTIZE_STEP
+        : 0;
+      const blur = `${quantized}px`;
       if (blur !== lastBlur) {
         lastBlur = blur;
         bgLayer.style.setProperty("--hero-blur", blur);
       }
+
+      const videoOpacity = enableDesktopBlur ? (1 - ramp).toFixed(2) : "1";
+      if (videoOpacity !== lastVideoOpacity) {
+        lastVideoOpacity = videoOpacity;
+        bgLayer.style.setProperty("--hero-video-opacity", videoOpacity);
+      }
     }
+
+    syncHeroVideoPlayback(scrollY);
   }
 
   function requestHeroUpdate() {
@@ -323,12 +364,11 @@ const heroLinks = [
     lastTransform = "";
     lastOpacity = "";
     lastBlur = "";
+    lastVideoOpacity = "";
+    lastScrollDim = "";
 
     updateHeroScroll();
   }
-
-  document.addEventListener("astro:page-load", initHero);
-  initHero();
 
   /**
    * 背景视频。
@@ -340,7 +380,7 @@ const heroLinks = [
    * poster 只在**视频开始播之前**显示。视频一开播它就退到后面了，
    * 而静态图必须一直在，所以它是独立的一层（.hero__bg）。
    *
-   * 系统开启「减少动态效果」时默认只保留静态海报，
+   * 系统开启「减少动态效果」或用户开启「纯净阅读模式」时默认只保留静态海报，
    * 不额外增加首屏按钮，因为动效开关属于辅助操作，不应抢占海报主视觉。
    */
   function initHeroVideo() {
@@ -352,10 +392,7 @@ const heroLinks = [
     // 已经插过了（ClientRouter 重复触发时不要叠加第二个视频）
     if (layer.querySelector("video")) {
       heroVideo = layer.querySelector<HTMLVideoElement>("video") ?? heroVideo;
-      void heroVideo?.play().catch(() => {
-        heroVideo?.remove();
-        heroVideo = null;
-      });
+      syncHeroVideoPlayback(window.scrollY);
       return;
     }
 
@@ -397,6 +434,11 @@ const heroLinks = [
     heroVideo = video;
     layer.append(video);
 
+    if (window.scrollY >= window.innerHeight) {
+      video.pause();
+      return;
+    }
+
     // 自动播放可能被拒（省电模式等），失败就把视频摘掉露出静态图
     void video.play().catch(() => {
       video.remove();
@@ -408,7 +450,7 @@ const heroLinks = [
   function initHeroMotion() {
     if (!document.querySelector("#hero.hero-fullscreen")) return;
 
-    motionPaused = reducedMotion.matches;
+    motionPaused = computeMotionPaused();
 
     if (motionPaused) {
       heroVideo?.pause();
@@ -426,18 +468,12 @@ const heroLinks = [
     initHeroMotion();
   });
 
-  reducedMotion.addEventListener("change", event => {
-    motionPaused = event.matches;
+  reducedMotion.addEventListener("change", () => {
+    initHeroMotion();
+  });
 
-    if (motionPaused) {
-      heroVideo?.pause();
-      heroVideo?.remove();
-      heroVideo = null;
-    } else {
-      initHeroVideo();
-    }
-
-    updateHeroScroll();
+  window.addEventListener(CALM_MODE_EVENT_NAME, () => {
+    initHeroMotion();
   });
 
   initHero();

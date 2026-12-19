@@ -103,6 +103,41 @@ const commands: PaletteCommand[] = [
     href: getRelativeLocaleUrl(locale, ""),
     keywords: ["home", "index", "首页"],
   },
+  {
+    id: "action-random-post",
+    label: t.readingExtras.actionRandomPost,
+    group: "action",
+    action: "random-post",
+    keywords: [
+      "random",
+      "lucky",
+      "stroll",
+      "surprise",
+      "随便",
+      "随机",
+      "逛逛",
+      "手气",
+    ],
+  },
+  {
+    id: "action-calm-mode",
+    label: t.readingExtras.actionCalmMode,
+    group: "action",
+    action: "toggle-calm-mode",
+    keywords: [
+      "calm",
+      "zen",
+      "focus",
+      "quiet",
+      "clean",
+      "reading",
+      "纯净",
+      "专注",
+      "阅读",
+      "极简",
+      "静止",
+    ],
+  },
   ...(config.features.lightAndDarkMode
     ? [
         {
@@ -124,6 +159,7 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
   class="ux-dialog command-palette"
   aria-labelledby="command-palette-title"
   data-endpoint={getAssetPath("api/public-search")}
+  data-random-endpoint={getAssetPath("api/public-random")}
   data-locale={locale}
   data-search-url={searchPageHref}
   {...{ closedby: "any" }}
@@ -208,6 +244,12 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
       failed: t.command.failed,
       themeSwitchedLight: t.command.themeSwitchedLight,
       themeSwitchedDark: t.command.themeSwitchedDark,
+      randomPostEmpty: t.readingExtras.randomPostEmpty,
+      randomPostFailed: t.readingExtras.randomPostFailed,
+      actionCalmModeOn: t.readingExtras.actionCalmModeOn,
+      actionCalmModeOff: t.readingExtras.actionCalmModeOff,
+      calmModeEnabled: t.readingExtras.calmModeEnabled,
+      calmModeDisabled: t.readingExtras.calmModeDisabled,
     },
   })}
 />
@@ -384,8 +426,12 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
 <script>
   import { navigate } from "astro:transitions/client";
   import {
+    CALM_MODE_EVENT_NAME,
+    CALM_MODE_STORAGE_KEY,
+    extractCurrentPostSlug,
     filterPaletteCommands,
     stepActiveIndex,
+    type CommandAction,
     type PaletteCommand,
   } from "@/utils/commandPalette";
   import {
@@ -414,11 +460,49 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
         group: "nav" | "action";
         title: string;
         href?: string;
-        action?: "toggle-theme";
+        action?: CommandAction;
       };
 
   let searchController: AbortController | undefined;
   let searchTimer: number | undefined;
+  let randomPending = false;
+
+  function isCalmModeEnabled(): boolean {
+    return document.documentElement.dataset.calmMode === "true";
+  }
+
+  function applyCalmMode(enabled: boolean): void {
+    if (enabled) {
+      document.documentElement.setAttribute("data-calm-mode", "true");
+    } else {
+      document.documentElement.removeAttribute("data-calm-mode");
+    }
+
+    try {
+      if (enabled) {
+        localStorage.setItem(CALM_MODE_STORAGE_KEY, "true");
+      } else {
+        localStorage.removeItem(CALM_MODE_STORAGE_KEY);
+      }
+    } catch {
+      // 忽略无痕模式或存储受限
+    }
+
+    if (enabled) {
+      // 进入纯净阅读模式时顺手暂停首页动图展示视频
+      document
+        .querySelectorAll<HTMLVideoElement>("[data-motion-video]")
+        .forEach(video => {
+          if (!video.paused) video.pause();
+        });
+    }
+
+    window.dispatchEvent(
+      new CustomEvent<{ enabled: boolean }>(CALM_MODE_EVENT_NAME, {
+        detail: { enabled },
+      })
+    );
+  }
 
   function appendHighlighted(
     parent: HTMLElement,
@@ -475,6 +559,8 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
     const texts = payload.texts ?? {};
     const searchBaseUrl = dialog.dataset.searchUrl ?? "/search/";
     const endpointBase = dialog.dataset.endpoint ?? "/api/public-search";
+    const randomEndpointBase =
+      dialog.dataset.randomEndpoint ?? "/api/public-random";
     const locale = dialog.dataset.locale ?? "zh";
 
     let entries: RenderableEntry[] = [];
@@ -507,6 +593,44 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
       }
     }
 
+    async function triggerRandomPost(): Promise<void> {
+      if (randomPending) return;
+      randomPending = true;
+      try {
+        const url = new URL(randomEndpointBase, location.origin);
+        url.searchParams.set("lang", locale);
+        const currentSlug = extractCurrentPostSlug(location.pathname);
+        if (currentSlug) {
+          url.searchParams.set("exclude", currentSlug);
+        }
+
+        const res = await fetch(url, {
+          signal: AbortSignal.timeout(8_000),
+        });
+
+        if (res.status === 404) {
+          showToast(texts.randomPostEmpty ?? "", { tone: "info" });
+          return;
+        }
+        if (!res.ok) throw new Error("RANDOM_POST_FAILED");
+
+        const data = (await res.json()) as { url?: string };
+        if (!data.url) throw new Error("RANDOM_POST_INVALID");
+
+        const target = new URL(data.url, location.origin);
+        if (target.origin !== location.origin) return;
+        try {
+          void navigate(target.pathname + target.search + target.hash);
+        } catch {
+          location.href = target.href;
+        }
+      } catch {
+        showToast(texts.randomPostFailed ?? "", { tone: "error" });
+      } finally {
+        randomPending = false;
+      }
+    }
+
     function executeEntry(entry: RenderableEntry): void {
       dialog!.close();
       if (entry.group !== "posts" && entry.action === "toggle-theme") {
@@ -519,6 +643,21 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
             : (texts.themeSwitchedLight ?? ""),
           { tone: "info" }
         );
+        return;
+      }
+      if (entry.group !== "posts" && entry.action === "toggle-calm-mode") {
+        const nextEnabled = !isCalmModeEnabled();
+        applyCalmMode(nextEnabled);
+        showToast(
+          nextEnabled
+            ? (texts.calmModeEnabled ?? "")
+            : (texts.calmModeDisabled ?? ""),
+          { tone: "info" }
+        );
+        return;
+      }
+      if (entry.group !== "posts" && entry.action === "random-post") {
+        void triggerRandomPost();
         return;
       }
       if (entry.href) {
@@ -558,7 +697,12 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
         .map(c => ({
           id: `cmd-${c.id}`,
           group: "action",
-          title: c.label,
+          title:
+            c.action === "toggle-calm-mode"
+              ? isCalmModeEnabled()
+                ? (texts.actionCalmModeOn ?? c.label)
+                : (texts.actionCalmModeOff ?? c.label)
+              : c.label,
           action: c.action,
         }));
 
@@ -753,13 +897,19 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
     });
   }
 
-  document.addEventListener("astro:before-swap", () => {
+  document.addEventListener("astro:before-swap", event => {
     window.clearTimeout(searchTimer);
     searchController?.abort();
     const dialog = document.getElementById(
       "command-palette"
     ) as HTMLDialogElement | null;
     if (dialog?.open) dialog.close();
+
+    // View Transitions 切页时会替换 <html> 属性，把纯净阅读模式提前同步给新文档避免闪现氛围层。
+    const newDoc = (event as unknown as { newDocument?: Document }).newDocument;
+    if (newDoc && isCalmModeEnabled()) {
+      newDoc.documentElement.setAttribute("data-calm-mode", "true");
+    }
   });
 
   document.addEventListener("astro:page-load", initCommandPalette);

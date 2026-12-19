@@ -10,43 +10,56 @@ type Props = {
   size?: "sm" | "lg";
   /**
    * 这个标签下有几篇文章。不传就不显示。
-   * 做成可选是为了向后兼容 —— 文章页用 <Tag> 时不需要数量。
+   * 做成可选是为了向后兼容 —— 文章页与列表卡片用 <Tag> 时不需要数量。
    */
   count?: number;
+  /**
+   * 是否附加 View Transition 名称。
+   * 多张文章卡片同页出现时可能带有相同标签，此时必须关闭避免重复
+   * view-transition-name 导致过渡中止。
+   */
+  enableTransition?: boolean;
 };
 
-const { tag, tagName, size = "lg", count } = Astro.props;
+const {
+  tag,
+  tagName,
+  size = "lg",
+  count,
+  enableTransition = true,
+} = Astro.props;
 
 const locale = Astro.currentLocale ?? config.site.lang;
 ---
 
-<li>
+<li class="max-w-full list-none">
   <a
     href={getRelativeLocaleUrl(locale, `tags/${tag}/`)}
-    transition:name={tag}
+    transition:name={enableTransition ? tag : undefined}
     class:list={[
-      "group border-base-300 bg-base-100 text-base-content hover:border-primary/50 hover:bg-primary/5 hover:text-primary inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors duration-200",
+      "group border-base-300 bg-base-200/70 text-base-content hover:border-primary/50 hover:bg-primary/10 hover:text-primary inline-flex max-w-full items-center rounded-full border font-medium transition-colors duration-200 motion-reduce:transition-none",
       {
-        "text-xs": size === "sm",
-        "text-sm": size === "lg",
+        "gap-1 px-2.5 py-1 text-xs": size === "sm",
+        "gap-1.5 px-3 py-1.5 text-sm": size === "lg",
       },
     ]}
   >
     <IconHash
       class:list={[
-        "text-primary/80 group-hover:text-primary transition-colors",
+        "text-primary/80 group-hover:text-primary shrink-0 transition-colors motion-reduce:transition-none",
         {
           "size-3": size === "sm",
           "size-4": size === "lg",
         },
       ]}
+      aria-hidden="true"
     />
 
-    <span>{tagName}</span>
+    <span class="truncate">{tagName}</span>
 
     {
       count !== undefined && (
-        <span class="text-base-content-muted group-hover:text-primary ms-0.5 tabular-nums transition-colors">
+        <span class="text-base-content-muted group-hover:text-primary ms-0.5 shrink-0 tabular-nums transition-colors motion-reduce:transition-none">
           {count}
         </span>
       )

@@ -116,8 +116,166 @@
       @apply border-s-primary text-base-content-strong bg-base-200 rounded-e-lg py-0.5 pe-5 wrap-break-word not-italic;
     }
 
-    details:not(.callout) {
+    details:not(.callout):not(.acg-spoiler) {
       @apply text-base-content inline-block cursor-pointer select-none [&_p]:hidden [&_ul]:my-0!;
+    }
+
+    /*
+     * ACG 轻量排版：防剧透折叠块 / 行内黑幕 / Ruby 注音
+     * 全部基于 theme.css 语义变量，保证深浅主题 AA+ 对比度。
+     */
+    details.acg-spoiler {
+      margin-block: 1.4em;
+      border: 1px solid var(--color-base-300);
+      border-radius: var(--radius-box);
+      background-color: color-mix(
+        in oklab,
+        var(--color-base-200) 72%,
+        var(--color-base-100)
+      );
+      overflow: hidden;
+      transition: border-color 0.18s ease;
+    }
+
+    details.acg-spoiler[open] {
+      border-color: color-mix(
+        in oklab,
+        var(--color-primary) 38%,
+        var(--color-base-300)
+      );
+    }
+
+    details.acg-spoiler > summary.acg-spoiler__summary {
+      display: flex;
+      align-items: center;
+      gap: 0.625rem;
+      padding: 0.75rem 1rem;
+      cursor: pointer;
+      list-style: none;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      color: var(--color-base-content);
+      user-select: none;
+      transition:
+        color 0.15s ease,
+        background-color 0.15s ease;
+    }
+
+    details.acg-spoiler > summary.acg-spoiler__summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.acg-spoiler > summary.acg-spoiler__summary::before {
+      content: "";
+      width: 0.45rem;
+      height: 0.45rem;
+      flex-shrink: 0;
+      border-inline-end: 2px solid var(--color-primary);
+      border-block-end: 2px solid var(--color-primary);
+      transform: rotate(-45deg);
+      transition: transform 0.18s ease;
+    }
+
+    details.acg-spoiler[open] > summary.acg-spoiler__summary::before {
+      transform: rotate(45deg);
+    }
+
+    details.acg-spoiler > summary.acg-spoiler__summary:hover {
+      color: var(--color-primary);
+      background-color: color-mix(
+        in oklab,
+        var(--color-primary) 6%,
+        transparent
+      );
+    }
+
+    details.acg-spoiler > .acg-spoiler__body {
+      padding: 0.25rem 1.125rem 1rem;
+      border-top: 1px dashed var(--color-base-300);
+    }
+
+    details.acg-spoiler > .acg-spoiler__body > :first-child {
+      margin-top: 0.75em;
+    }
+
+    details.acg-spoiler > .acg-spoiler__body > :last-child {
+      margin-bottom: 0;
+    }
+
+    .acg-spoiler-inline {
+      display: inline;
+      padding: 0.08em 0.38em;
+      border: 1px solid
+        color-mix(in oklab, var(--color-base-content) 16%, transparent);
+      border-radius: 0.3rem;
+      background-color: var(--color-neutral);
+      color: transparent;
+      text-shadow: none;
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
+      cursor: pointer;
+      user-select: none;
+      transition:
+        background-color 0.18s ease,
+        color 0.18s ease,
+        border-color 0.18s ease;
+    }
+
+    /* 未揭开时把内部嵌套的 strong / code 一并遮住，避免局部透字 */
+    .acg-spoiler-inline:not([data-revealed="true"]) * {
+      color: transparent !important;
+      background-color: transparent !important;
+    }
+
+    .acg-spoiler-inline:not([data-revealed="true"]):hover {
+      background-color: color-mix(
+        in oklab,
+        var(--color-neutral) 82%,
+        var(--color-primary)
+      );
+    }
+
+    .acg-spoiler-inline[data-revealed="true"] {
+      border-color: color-mix(
+        in oklab,
+        var(--color-primary) 32%,
+        var(--color-base-300)
+      );
+      background-color: color-mix(
+        in oklab,
+        var(--color-primary) 10%,
+        var(--color-base-200)
+      );
+      color: var(--color-base-content);
+      user-select: text;
+    }
+
+    .acg-spoiler-inline:focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+    }
+
+    ruby {
+      ruby-position: over;
+      ruby-align: center;
+    }
+
+    ruby rt {
+      font-size: 0.62em;
+      line-height: 1.2;
+      letter-spacing: 0.02em;
+      color: var(--text-muted);
+      font-weight: 500;
+      user-select: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      details.acg-spoiler,
+      details.acg-spoiler > summary.acg-spoiler__summary,
+      details.acg-spoiler > summary.acg-spoiler__summary::before,
+      .acg-spoiler-inline {
+        transition: none;
+      }
     }
 
     summary {

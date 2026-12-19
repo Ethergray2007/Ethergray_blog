@@ -223,6 +223,44 @@ html {
   }
 }
 
+/**
+ * 纯净阅读模式（Calm Mode，由命令面板一键切换，持久化于 localStorage）。
+ * 隐藏整站网格/光晕、列表页极光射线、首屏背景视频与网格，并停掉持续性动效，
+ * 让专注阅读的访客获得零干扰的纯色纸面体验。
+ */
+html[data-calm-mode="true"] {
+  scroll-behavior: auto;
+}
+
+html[data-calm-mode="true"] .atmosphere,
+html[data-calm-mode="true"] .page-glow,
+html[data-calm-mode="true"] .hero__video-layer,
+html[data-calm-mode="true"] .hero__grid {
+  display: none;
+}
+
+html[data-calm-mode="true"] .hero-bg-layer,
+html[data-calm-mode="true"] .hero__bg {
+  filter: none;
+}
+
+html[data-calm-mode="true"] .hero-scroll-hint {
+  animation: none;
+}
+
+html[data-calm-mode="true"] .app-prose details.acg-spoiler,
+html[data-calm-mode="true"]
+  .app-prose
+  details.acg-spoiler
+  > summary.acg-spoiler__summary,
+html[data-calm-mode="true"]
+  .app-prose
+  details.acg-spoiler
+  > summary.acg-spoiler__summary::before,
+html[data-calm-mode="true"] .app-prose .acg-spoiler-inline {
+  transition: none;
+}
+
 /* ============================================================
  * 页脚外观
  * ------------------------------------------------------------
