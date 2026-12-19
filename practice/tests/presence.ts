@@ -182,6 +182,32 @@ await check("说说胶囊纯文本摘要正确剥离 Markdown 并安全截断", 
   assert.ok([...excerpt].length <= 40);
 });
 
+await check("说说胶囊摘要脱敏 ACG 剧透块、行内黑幕与 Ruby，且不误伤数学表达式", () => {
+  const acgNote = [
+    "今天把 {光栅化|Rasterization} 深度缓冲调通了，[[!其实之前 Z 值符号取反了!]]。",
+    "",
+    ":::spoiler 结局剧透",
+    "幕后黑手其实是管家。",
+    ":::",
+    "",
+    "向量范数 ||v|| 与集合 {x | x > 0}、${a|b}$ 保持原样。",
+  ].join("\n");
+
+  const excerpt = summarizeNoteExcerpt(acgNote, 200);
+  assert.ok(excerpt.includes("今天把 光栅化 深度缓冲调通了，[黑幕]。"));
+  assert.ok(excerpt.includes("[剧透]"));
+  assert.ok(!excerpt.includes("{光栅化|Rasterization}"));
+  assert.ok(!excerpt.includes("Z 值符号取反"));
+  assert.ok(!excerpt.includes("幕后黑手"));
+  assert.ok(excerpt.includes("||v||"));
+  assert.ok(excerpt.includes("{x | x > 0}"));
+  assert.ok(excerpt.includes("${a|b}$"));
+
+  // 未闭合的 :::spoiler 不应吞掉后续正文
+  const unclosed = summarizeNoteExcerpt(":::spoiler 忘闭合\n后面的正常文字", 100);
+  assert.ok(unclosed.includes("后面的正常文字"));
+});
+
 const client = new PGlite();
 const db = drizzle(client, { schema }) as unknown as Db;
 await applyMigrations(client);

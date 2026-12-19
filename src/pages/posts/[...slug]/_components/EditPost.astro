@@ -2,12 +2,13 @@
 /**
  * 博主文章快捷编辑入口（仅已登录博主可见）
  * ============================================================
- * 【为什么默认隐藏、由客户端异步查 /api/me 再显示】
+ * 【为什么默认隐藏、由客户端异步查 /api/session/get-session 再显示】
  * 1. 文章详情页享有 30 秒 Netlify CDN 缓存，服务端不读取 Cookie 判断登录态，
  *    避免为了一个编辑链接破坏全站公开文章的 CDN 缓存命中率。
  * 2. 普通访客看不到指向 /admin/posts/:id 的后台入口，减少视觉噪音与暴露面；
- *    博主本人登录后客户端轻量验证 /api/me（无状态解 JWE Cookie，不查数据库），
- *    命中后立即显示编辑链接。
+ *    客户端请求 Better Auth 无状态接口 /api/session/get-session（只解 JWE Cookie、
+ *    不查数据库，未登录返回 200 null 而不是 401，避免访客 DevTools 出现红错），
+ *    仅在确认已登录博主时显示编辑链接。
  *
  * 想删掉？
  *   删掉本文件，以及文章页里对应的 import 与 <EditPost /> 两处调用。
@@ -71,8 +72,9 @@ const t = useTranslations(Astro.currentLocale);
 
   async function isOwnerSignedIn(): Promise<boolean> {
     if (!pendingCheck) {
-      pendingCheck = fetch("/api/me", {
+      pendingCheck = fetch("/api/session/get-session", {
         credentials: "same-origin",
+        cache: "no-store",
         signal: AbortSignal.timeout(5_000),
       })
         .then(async res => {
@@ -91,10 +93,16 @@ const t = useTranslations(Astro.currentLocale);
   }
 
   async function revealEditLinksForOwner(): Promise<void> {
+    // 参照 LivePresence 用 dataset 标记单页生命周期内已发起检测的节点，
+    // 防止首次加载时模块脚本执行 + astro:page-load 触发重复请求。
     const links = Array.from(
       document.querySelectorAll<HTMLAnchorElement>("[data-edit-post]")
-    );
+    ).filter(link => link.dataset.editChecked !== "true");
     if (links.length === 0) return;
+
+    for (const link of links) {
+      link.dataset.editChecked = "true";
+    }
 
     const signedIn = await isOwnerSignedIn();
     if (!signedIn) return;

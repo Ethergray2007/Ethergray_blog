@@ -91,10 +91,16 @@ const clips = [
 </section>
 
 <script>
+  import { CALM_MODE_EVENT_NAME } from "@/utils/commandPalette";
+
   declare global {
     interface Window {
       __motionShowcaseCleanup?: () => void;
     }
+  }
+
+  function isCalmMode(): boolean {
+    return document.documentElement.dataset.calmMode === "true";
   }
 
   function initMotionShowcase() {
@@ -113,6 +119,7 @@ const clips = [
       section.querySelectorAll<HTMLVideoElement>("[data-motion-video]")
     );
     const manualPaused = new WeakSet<HTMLVideoElement>();
+    const inView = new WeakSet<HTMLVideoElement>();
 
     function syncButton(video: HTMLVideoElement): void {
       const btn = section?.querySelector<HTMLButtonElement>(
@@ -126,9 +133,34 @@ const clips = [
       if (icon) icon.textContent = playing ? "❚❚" : "▶";
     }
 
+    function pauseAllVideos(): void {
+      for (const video of videos) {
+        if (!video.paused) {
+          video.pause();
+        }
+        syncButton(video);
+      }
+    }
+
+    function handleCalmModeChange(): void {
+      if (isCalmMode()) {
+        pauseAllVideos();
+        return;
+      }
+      if (reducedMotion) return;
+      for (const video of videos) {
+        if (inView.has(video) && !manualPaused.has(video) && video.paused) {
+          void video.play().catch(() => undefined);
+        }
+      }
+    }
+
     for (const video of videos) {
-      video.addEventListener("play", () => syncButton(video));
-      video.addEventListener("pause", () => syncButton(video));
+      if (video.dataset.motionBound !== "true") {
+        video.dataset.motionBound = "true";
+        video.addEventListener("play", () => syncButton(video));
+        video.addEventListener("pause", () => syncButton(video));
+      }
 
       const btn = section.querySelector<HTMLButtonElement>(
         `[data-motion-toggle="${video.id}"]`
@@ -148,16 +180,27 @@ const clips = [
       syncButton(video);
     }
 
+    if (isCalmMode()) {
+      pauseAllVideos();
+    }
+
     let observer: IntersectionObserver | null = null;
     if (!reducedMotion && "IntersectionObserver" in window) {
       observer = new IntersectionObserver(
         entries => {
           for (const entry of entries) {
             const video = entry.target as HTMLVideoElement;
-            if (entry.isIntersecting && !manualPaused.has(video)) {
-              void video.play().catch(() => undefined);
-            } else if (!entry.isIntersecting && !video.paused) {
-              video.pause();
+            if (entry.isIntersecting) {
+              inView.add(video);
+              // 纯净阅读模式下禁止滚动自动播放，但仍保留手动按钮控制
+              if (!manualPaused.has(video) && !isCalmMode()) {
+                void video.play().catch(() => undefined);
+              }
+            } else {
+              inView.delete(video);
+              if (!video.paused) {
+                video.pause();
+              }
             }
           }
         },
@@ -166,8 +209,11 @@ const clips = [
       for (const video of videos) observer.observe(video);
     }
 
+    window.addEventListener(CALM_MODE_EVENT_NAME, handleCalmModeChange);
+
     window.__motionShowcaseCleanup = () => {
       observer?.disconnect();
+      window.removeEventListener(CALM_MODE_EVENT_NAME, handleCalmModeChange);
     };
   }
 
