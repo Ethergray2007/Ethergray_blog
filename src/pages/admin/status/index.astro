@@ -1,0 +1,851 @@
+---
+/**
+ * 后台实时状态与 /now 近况管理  /admin/status
+ * ============================================================
+ * 自包含模块：只依赖 AdminNav、src/utils/adminApi.ts（apiRequest / signOut）、
+ * src/utils/toast.ts 与 /api/presence、/api/now 接口。
+ *
+ * 功能：
+ *   1. 一键切换实时活体状态（写代码 / 写 Shader / 看番 / 听歌 / 阅读 / 休眠等）或自定义文案与 TTL
+ *   2. 在线可视化增删改排序 /now 的分组与条目，保存后同步更新 /now 与 /profile
+ *
+ * 想删掉这个页面？
+ *   1. 删掉 src/pages/admin/status/ 目录
+ *   2. 在 src/pages/admin/_components/AdminNav.astro 移除「状态与近况」链接
+ *   3. 如同时停用接口，删掉 src/pages/api/_routes/presence.ts
+ * ============================================================
+ */
+import config from "@/config";
+import { useTranslations } from "@/i18n";
+import Layout from "@/layouts/Layout.astro";
+import {
+  DEFAULT_PRESENCE_TTL_MINUTES,
+  MAX_PRESENCE_TTL_MINUTES,
+  MIN_PRESENCE_TTL_MINUTES,
+  PRESENCE_ACTIVITY_MAX_LENGTH,
+  PRESENCE_DETAIL_MAX_LENGTH,
+  type PresenceStatus,
+} from "@/lib/presenceStore";
+import { serializeJsonLd } from "@/utils/serializeJsonLd";
+
+import AdminNav from "../_components/AdminNav.astro";
+
+export const prerender = false;
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+
+const statusOptions: Array<{ value: PresenceStatus; label: string }> = [
+  { value: "coding", label: t.presence.statusCoding },
+  { value: "shader", label: t.presence.statusShader },
+  { value: "watching", label: t.presence.statusWatching },
+  { value: "listening", label: t.presence.statusListening },
+  { value: "reading", label: t.presence.statusReading },
+  { value: "online", label: t.presence.statusOnline },
+  { value: "away", label: t.presence.statusAway },
+  { value: "sleeping", label: t.presence.statusSleeping },
+  { value: "offline", label: t.presence.statusOffline },
+];
+
+const presets: Array<{
+  status: PresenceStatus;
+  label: string;
+  activity: string;
+  detail: string;
+}> = [
+  {
+    status: "coding",
+    label: t.adminStatus.presetCoding,
+    activity: t.presence.statusCoding,
+    detail: "VS Code",
+  },
+  {
+    status: "shader",
+    label: t.adminStatus.presetShader,
+    activity: t.presence.statusShader,
+    detail: "OpenGL / GLSL",
+  },
+  {
+    status: "watching",
+    label: t.adminStatus.presetWatching,
+    activity: t.presence.statusWatching,
+    detail: "",
+  },
+  {
+    status: "listening",
+    label: t.adminStatus.presetListening,
+    activity: t.presence.statusListening,
+    detail: "",
+  },
+  {
+    status: "reading",
+    label: t.adminStatus.presetReading,
+    activity: t.presence.statusReading,
+    detail: "",
+  },
+  {
+    status: "online",
+    label: t.adminStatus.presetOnline,
+    activity: t.presence.statusOnline,
+    detail: "",
+  },
+  {
+    status: "away",
+    label: t.adminStatus.presetAway,
+    activity: t.presence.statusAway,
+    detail: "",
+  },
+  {
+    status: "sleeping",
+    label: t.adminStatus.presetSleeping,
+    activity: t.presence.statusSleeping,
+    detail: "",
+  },
+];
+
+const clientTexts = {
+  savePresence: t.adminStatus.savePresence,
+  savingPresence: t.adminStatus.savingPresence,
+  savedPresence: t.adminStatus.savedPresence,
+  presenceExpiredBadge: t.adminStatus.presenceExpiredBadge,
+  saveNow: t.adminStatus.saveNow,
+  savingNow: t.adminStatus.savingNow,
+  savedNow: t.adminStatus.savedNow,
+  nowValidationError: t.adminStatus.nowValidationError,
+  loadFailed: t.adminStatus.loadFailed,
+  removeSection: t.adminStatus.removeSection,
+  sectionTitlePlaceholder: t.adminStatus.sectionTitlePlaceholder,
+  addItem: t.adminStatus.addItem,
+  removeItem: t.adminStatus.removeItem,
+  itemLabelPlaceholder: t.adminStatus.itemLabelPlaceholder,
+  itemTextPlaceholder: t.adminStatus.itemTextPlaceholder,
+  moveUp: t.adminStatus.moveUp,
+  moveDown: t.adminStatus.moveDown,
+  statusLabels: {
+    online: t.presence.statusOnline,
+    coding: t.presence.statusCoding,
+    shader: t.presence.statusShader,
+    watching: t.presence.statusWatching,
+    listening: t.presence.statusListening,
+    reading: t.presence.statusReading,
+    away: t.presence.statusAway,
+    sleeping: t.presence.statusSleeping,
+    offline: t.presence.statusOffline,
+  },
+};
+---
+
+<Layout title={`${t.adminStatus.pageTitle} | ${config.site.title}`}>
+  <meta slot="head" name="robots" content="noindex, nofollow" />
+  <main class="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-12">
+    <AdminNav active="status" />
+
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+      <h1 class="text-2xl font-bold">{t.adminStatus.pageTitle}</h1>
+      <div class="flex flex-wrap items-center gap-2">
+        <a
+          href="/profile"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-ghost btn-sm"
+        >
+          {t.adminStatus.viewProfile}
+        </a>
+        <a
+          href="/now"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-ghost btn-sm"
+        >
+          {t.adminStatus.viewNow}
+        </a>
+      </div>
+    </div>
+
+    <p
+      id="status-page-banner"
+      role="status"
+      aria-live="polite"
+      class="text-base-content-muted mb-6 text-sm"
+    >
+      {t.admin.loading}
+    </p>
+
+    <div id="status-workspace" class="space-y-8" hidden>
+      {/* 1. 实时活体状态卡片 */}
+      <section
+        class="border-base-300 bg-base-100 rounded-box border p-5 sm:p-6"
+        aria-labelledby="presence-card-title"
+      >
+        <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="presence-card-title" class="subsection-heading">
+              {t.adminStatus.presenceTitle}
+            </h2>
+            <p class="text-base-content-muted mt-1 text-sm">
+              {t.adminStatus.presenceDesc}
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-base-content-faint text-xs">
+              {t.adminStatus.currentStateLabel}
+            </span>
+            <span
+              id="presence-current-pill"
+              class="badge badge-outline badge-sm gap-1.5"
+            >
+              -
+            </span>
+          </div>
+        </div>
+
+        {/* 一键预设切换 */}
+        <div class="mb-5">
+          <p class="text-base-content-faint mb-2 text-xs font-medium">
+            {t.adminStatus.presetsLabel}
+          </p>
+          <div class="flex flex-wrap gap-2">
+            {
+              presets.map(preset => (
+                <button
+                  type="button"
+                  data-presence-preset
+                  data-status={preset.status}
+                  data-activity={preset.activity}
+                  data-detail={preset.detail}
+                  class="btn btn-outline btn-xs"
+                >
+                  {preset.label}
+                </button>
+              ))
+            }
+          </div>
+        </div>
+
+        <form id="presence-form" class="space-y-4">
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label class="form-control w-full">
+              <span class="label-text mb-1.5 block text-sm font-medium">
+                {t.adminStatus.fieldStatus}
+              </span>
+              <select
+                id="presence-status"
+                class="select select-bordered select-sm w-full"
+              >
+                {
+                  statusOptions.map(option => (
+                    <option value={option.value}>{option.label}</option>
+                  ))
+                }
+              </select>
+            </label>
+
+            <label class="form-control w-full">
+              <span class="label-text mb-1.5 block text-sm font-medium">
+                {t.adminStatus.fieldTtl}
+              </span>
+              <input
+                id="presence-ttl"
+                type="number"
+                min={MIN_PRESENCE_TTL_MINUTES}
+                max={MAX_PRESENCE_TTL_MINUTES}
+                value={DEFAULT_PRESENCE_TTL_MINUTES}
+                class="input input-bordered input-sm w-full tabular-nums"
+              />
+              <span class="text-base-content-faint mt-1 block text-xs">
+                {t.adminStatus.ttlHint}
+              </span>
+            </label>
+          </div>
+
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label class="form-control w-full">
+              <span class="label-text mb-1.5 block text-sm font-medium">
+                {t.adminStatus.fieldActivity}
+              </span>
+              <input
+                id="presence-activity"
+                type="text"
+                maxlength={PRESENCE_ACTIVITY_MAX_LENGTH}
+                placeholder={t.adminStatus.fieldActivityPlaceholder}
+                class="input input-bordered input-sm w-full"
+              />
+            </label>
+
+            <label class="form-control w-full">
+              <span class="label-text mb-1.5 block text-sm font-medium">
+                {t.adminStatus.fieldDetail}
+              </span>
+              <input
+                id="presence-detail"
+                type="text"
+                maxlength={PRESENCE_DETAIL_MAX_LENGTH}
+                placeholder={t.adminStatus.fieldDetailPlaceholder}
+                class="input input-bordered input-sm w-full"
+              />
+            </label>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <button
+              id="presence-offline-btn"
+              type="button"
+              class="btn btn-ghost btn-sm"
+            >
+              {t.adminStatus.setOfflineBtn}
+            </button>
+            <button
+              id="presence-submit"
+              type="submit"
+              class="btn btn-primary btn-sm"
+            >
+              {t.adminStatus.savePresence}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* 2. /now 近况可视化编辑器 */}
+      <section
+        class="border-base-300 bg-base-100 rounded-box border p-5 sm:p-6"
+        aria-labelledby="now-card-title"
+      >
+        <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="now-card-title" class="subsection-heading">
+              {t.adminStatus.nowTitle}
+            </h2>
+            <p class="text-base-content-muted mt-1 text-sm">
+              {t.adminStatus.nowDesc}
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="flex items-center gap-2 text-xs">
+              <span class="text-base-content-faint">
+                {t.adminStatus.fieldUpdatedAt}
+              </span>
+              <input
+                id="now-updated-at"
+                type="date"
+                class="input input-bordered input-xs tabular-nums"
+              />
+            </label>
+          </div>
+        </div>
+
+        <p
+          id="now-default-hint"
+          class="border-base-300 bg-base-200/70 text-base-content-muted rounded-field mb-4 border px-3.5 py-2.5 text-xs"
+          hidden
+        >
+          {t.adminStatus.nowDefaultHint}
+        </p>
+
+        <div id="now-sections-editor" class="space-y-4"></div>
+
+        <div
+          class="border-base-300 mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4"
+        >
+          <button
+            id="now-add-section"
+            type="button"
+            class="btn btn-outline btn-sm"
+          >
+            + {t.adminStatus.addSection}
+          </button>
+
+          <button id="now-save" type="button" class="btn btn-primary btn-sm">
+            {t.adminStatus.saveNow}
+          </button>
+        </div>
+      </section>
+    </div>
+  </main>
+</Layout>
+
+<script
+  type="application/json"
+  id="admin-status-texts"
+  set:html={serializeJsonLd(clientTexts)}
+/>
+
+<script>
+  import { apiRequest, NotLoggedInError, signOut } from "@/utils/adminApi";
+  import { showToast } from "@/utils/toast";
+
+  type PresenceStatus =
+    | "online"
+    | "coding"
+    | "shader"
+    | "watching"
+    | "listening"
+    | "reading"
+    | "away"
+    | "sleeping"
+    | "offline";
+
+  type PublicPresence = {
+    online: boolean;
+    status: PresenceStatus;
+    activity: string;
+    detail: string;
+    updatedAt: string | null;
+    ttlMinutes: number;
+    expired: boolean;
+  };
+
+  type NowItem = {
+    label?: string;
+    text: string;
+  };
+
+  type NowSection = {
+    title: string;
+    items: NowItem[];
+  };
+
+  type NowApiPayload = {
+    updatedAt: string;
+    sections: NowSection[];
+    isDefault: boolean;
+  };
+
+  type StatusTexts = {
+    savePresence: string;
+    savingPresence: string;
+    savedPresence: string;
+    presenceExpiredBadge: string;
+    saveNow: string;
+    savingNow: string;
+    savedNow: string;
+    nowValidationError: string;
+    loadFailed: string;
+    removeSection: string;
+    sectionTitlePlaceholder: string;
+    addItem: string;
+    removeItem: string;
+    itemLabelPlaceholder: string;
+    itemTextPlaceholder: string;
+    moveUp: string;
+    moveDown: string;
+    statusLabels: Record<string, string>;
+  };
+
+  const texts = JSON.parse(
+    document.querySelector<HTMLScriptElement>("#admin-status-texts")
+      ?.textContent ?? "{}"
+  ) as StatusTexts;
+
+  const bannerEl = document.querySelector<HTMLParagraphElement>(
+    "#status-page-banner"
+  );
+  const workspaceEl =
+    document.querySelector<HTMLDivElement>("#status-workspace");
+  const currentPillEl = document.querySelector<HTMLSpanElement>(
+    "#presence-current-pill"
+  );
+  const presenceForm =
+    document.querySelector<HTMLFormElement>("#presence-form");
+  const statusSelect =
+    document.querySelector<HTMLSelectElement>("#presence-status");
+  const ttlInput = document.querySelector<HTMLInputElement>("#presence-ttl");
+  const activityInput =
+    document.querySelector<HTMLInputElement>("#presence-activity");
+  const detailInput =
+    document.querySelector<HTMLInputElement>("#presence-detail");
+  const presenceSubmitBtn =
+    document.querySelector<HTMLButtonElement>("#presence-submit");
+  const presenceOfflineBtn = document.querySelector<HTMLButtonElement>(
+    "#presence-offline-btn"
+  );
+  const presetButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>("[data-presence-preset]")
+  );
+
+  const nowUpdatedAtInput =
+    document.querySelector<HTMLInputElement>("#now-updated-at");
+  const nowDefaultHintEl =
+    document.querySelector<HTMLParagraphElement>("#now-default-hint");
+  const nowSectionsEl = document.querySelector<HTMLDivElement>(
+    "#now-sections-editor"
+  );
+  const nowAddSectionBtn =
+    document.querySelector<HTMLButtonElement>("#now-add-section");
+  const nowSaveBtn = document.querySelector<HTMLButtonElement>("#now-save");
+  const logoutBtn = document.querySelector<HTMLButtonElement>("#logout");
+
+  let nowSections: NowSection[] = [];
+
+  function renderCurrentPresencePill(data: PublicPresence): void {
+    if (!currentPillEl) return;
+    const statusLabel = texts.statusLabels?.[data.status] ?? data.status;
+    const primary = data.activity.trim() || statusLabel;
+    const suffix = data.detail.trim() ? ` · ${data.detail.trim()}` : "";
+    const expiredNote = data.expired ? `（${texts.presenceExpiredBadge}）` : "";
+
+    currentPillEl.textContent = `${primary}${suffix}${expiredNote}`;
+    currentPillEl.classList.toggle("badge-primary", data.online);
+    currentPillEl.classList.toggle("badge-outline", !data.online);
+  }
+
+  function fillPresenceForm(data: PublicPresence): void {
+    if (statusSelect) statusSelect.value = data.status;
+    if (ttlInput) ttlInput.value = String(data.ttlMinutes || 30);
+    if (activityInput) activityInput.value = data.activity;
+    if (detailInput) detailInput.value = data.detail;
+    renderCurrentPresencePill(data);
+  }
+
+  async function savePresence(payload: {
+    status: PresenceStatus;
+    activity: string;
+    detail: string;
+    ttlMinutes: number;
+  }): Promise<void> {
+    if (presenceSubmitBtn) {
+      presenceSubmitBtn.disabled = true;
+      presenceSubmitBtn.textContent = texts.savingPresence;
+    }
+    if (presenceOfflineBtn) presenceOfflineBtn.disabled = true;
+
+    try {
+      const res = await apiRequest<{ presence: PublicPresence }>(
+        "/api/presence",
+        {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        }
+      );
+      fillPresenceForm(res.presence);
+      showToast(texts.savedPresence, { tone: "success" });
+    } catch (error) {
+      if (error instanceof NotLoggedInError) {
+        location.replace("/admin");
+        return;
+      }
+      showToast(error instanceof Error ? error.message : texts.loadFailed, {
+        tone: "error",
+      });
+    } finally {
+      if (presenceSubmitBtn) {
+        presenceSubmitBtn.disabled = false;
+        presenceSubmitBtn.textContent = texts.savePresence;
+      }
+      if (presenceOfflineBtn) presenceOfflineBtn.disabled = false;
+    }
+  }
+
+  function renderNowEditor(): void {
+    if (!nowSectionsEl) return;
+    nowSectionsEl.replaceChildren();
+
+    nowSections.forEach((section, sectionIndex) => {
+      const card = document.createElement("div");
+      card.className =
+        "border-base-300 bg-base-200/40 rounded-box border p-4 space-y-3";
+
+      const header = document.createElement("div");
+      header.className = "flex flex-wrap items-center gap-2";
+
+      const titleInput = document.createElement("input");
+      titleInput.type = "text";
+      titleInput.maxLength = 40;
+      titleInput.value = section.title;
+      titleInput.placeholder = texts.sectionTitlePlaceholder;
+      titleInput.className =
+        "input input-bordered input-sm flex-1 min-w-[10rem] font-semibold";
+      titleInput.addEventListener("input", () => {
+        nowSections[sectionIndex]!.title = titleInput.value;
+      });
+
+      const sectionActions = document.createElement("div");
+      sectionActions.className = "flex items-center gap-1";
+
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "btn btn-ghost btn-xs";
+      upBtn.textContent = texts.moveUp;
+      upBtn.disabled = sectionIndex === 0;
+      upBtn.addEventListener("click", () => {
+        if (sectionIndex === 0) return;
+        const current = nowSections[sectionIndex]!;
+        nowSections.splice(sectionIndex, 1);
+        nowSections.splice(sectionIndex - 1, 0, current);
+        renderNowEditor();
+      });
+
+      const downBtn = document.createElement("button");
+      downBtn.type = "button";
+      downBtn.className = "btn btn-ghost btn-xs";
+      downBtn.textContent = texts.moveDown;
+      downBtn.disabled = sectionIndex === nowSections.length - 1;
+      downBtn.addEventListener("click", () => {
+        if (sectionIndex >= nowSections.length - 1) return;
+        const current = nowSections[sectionIndex]!;
+        nowSections.splice(sectionIndex, 1);
+        nowSections.splice(sectionIndex + 1, 0, current);
+        renderNowEditor();
+      });
+
+      const delSectionBtn = document.createElement("button");
+      delSectionBtn.type = "button";
+      delSectionBtn.className = "btn btn-ghost btn-xs text-error";
+      delSectionBtn.textContent = texts.removeSection;
+      delSectionBtn.disabled = nowSections.length <= 1;
+      delSectionBtn.addEventListener("click", () => {
+        if (nowSections.length <= 1) return;
+        nowSections.splice(sectionIndex, 1);
+        renderNowEditor();
+      });
+
+      sectionActions.append(upBtn, downBtn, delSectionBtn);
+      header.append(titleInput, sectionActions);
+
+      const itemsList = document.createElement("div");
+      itemsList.className = "space-y-2.5";
+
+      section.items.forEach((item, itemIndex) => {
+        const row = document.createElement("div");
+        row.className =
+          "bg-base-100 border-base-300 rounded-field flex flex-col gap-2 border p-3 sm:flex-row sm:items-start";
+
+        const labelInput = document.createElement("input");
+        labelInput.type = "text";
+        labelInput.maxLength = 40;
+        labelInput.value = item.label ?? "";
+        labelInput.placeholder = texts.itemLabelPlaceholder;
+        labelInput.className =
+          "input input-bordered input-xs w-full sm:w-40 shrink-0";
+        labelInput.addEventListener("input", () => {
+          nowSections[sectionIndex]!.items[itemIndex]!.label = labelInput.value;
+        });
+
+        const textInput = document.createElement("textarea");
+        textInput.rows = 2;
+        textInput.maxLength = 300;
+        textInput.value = item.text;
+        textInput.placeholder = texts.itemTextPlaceholder;
+        textInput.className =
+          "textarea textarea-bordered textarea-xs w-full flex-1 leading-6";
+        textInput.addEventListener("input", () => {
+          nowSections[sectionIndex]!.items[itemIndex]!.text = textInput.value;
+        });
+
+        const itemActions = document.createElement("div");
+        itemActions.className = "flex shrink-0 items-center justify-end gap-1";
+
+        const itemUp = document.createElement("button");
+        itemUp.type = "button";
+        itemUp.className = "btn btn-ghost btn-xs";
+        itemUp.textContent = "↑";
+        itemUp.title = texts.moveUp;
+        itemUp.ariaLabel = texts.moveUp;
+        itemUp.disabled = itemIndex === 0;
+        itemUp.addEventListener("click", () => {
+          if (itemIndex === 0) return;
+          const items = nowSections[sectionIndex]!.items;
+          const target = items[itemIndex]!;
+          items.splice(itemIndex, 1);
+          items.splice(itemIndex - 1, 0, target);
+          renderNowEditor();
+        });
+
+        const itemDown = document.createElement("button");
+        itemDown.type = "button";
+        itemDown.className = "btn btn-ghost btn-xs";
+        itemDown.textContent = "↓";
+        itemDown.title = texts.moveDown;
+        itemDown.ariaLabel = texts.moveDown;
+        itemDown.disabled = itemIndex === section.items.length - 1;
+        itemDown.addEventListener("click", () => {
+          const items = nowSections[sectionIndex]!.items;
+          if (itemIndex >= items.length - 1) return;
+          const target = items[itemIndex]!;
+          items.splice(itemIndex, 1);
+          items.splice(itemIndex + 1, 0, target);
+          renderNowEditor();
+        });
+
+        const itemDel = document.createElement("button");
+        itemDel.type = "button";
+        itemDel.className = "btn btn-ghost btn-xs text-error";
+        itemDel.textContent = texts.removeItem;
+        itemDel.disabled = section.items.length <= 1;
+        itemDel.addEventListener("click", () => {
+          const items = nowSections[sectionIndex]!.items;
+          if (items.length <= 1) return;
+          items.splice(itemIndex, 1);
+          renderNowEditor();
+        });
+
+        itemActions.append(itemUp, itemDown, itemDel);
+        row.append(labelInput, textInput, itemActions);
+        itemsList.append(row);
+      });
+
+      const addItemBtn = document.createElement("button");
+      addItemBtn.type = "button";
+      addItemBtn.className = "btn btn-ghost btn-xs";
+      addItemBtn.textContent = `+ ${texts.addItem}`;
+      addItemBtn.addEventListener("click", () => {
+        nowSections[sectionIndex]!.items.push({ label: "", text: "" });
+        renderNowEditor();
+      });
+
+      card.append(header, itemsList, addItemBtn);
+      nowSectionsEl.append(card);
+    });
+  }
+
+  async function saveNow(): Promise<void> {
+    const cleanedSections = nowSections
+      .map(section => ({
+        title: section.title.trim(),
+        items: section.items
+          .map(item => {
+            const label = (item.label ?? "").trim();
+            const text = item.text.trim();
+            return label ? { label, text } : { text };
+          })
+          .filter(item => item.text.length > 0),
+      }))
+      .filter(section => section.title.length > 0 && section.items.length > 0);
+
+    if (cleanedSections.length === 0) {
+      showToast(texts.nowValidationError, { tone: "error" });
+      return;
+    }
+
+    if (nowSaveBtn) {
+      nowSaveBtn.disabled = true;
+      nowSaveBtn.textContent = texts.savingNow;
+    }
+
+    try {
+      const updatedAt = (nowUpdatedAtInput?.value ?? "").trim();
+      const saved = await apiRequest<NowApiPayload>("/api/now", {
+        method: "PUT",
+        body: JSON.stringify({
+          ...(updatedAt ? { updatedAt } : {}),
+          sections: cleanedSections,
+        }),
+      });
+      nowSections = saved.sections;
+      if (nowUpdatedAtInput && /^\d{4}-\d{2}-\d{2}$/.test(saved.updatedAt)) {
+        nowUpdatedAtInput.value = saved.updatedAt;
+      }
+      if (nowDefaultHintEl) nowDefaultHintEl.hidden = true;
+      renderNowEditor();
+      showToast(texts.savedNow, { tone: "success" });
+    } catch (error) {
+      if (error instanceof NotLoggedInError) {
+        location.replace("/admin");
+        return;
+      }
+      showToast(error instanceof Error ? error.message : texts.loadFailed, {
+        tone: "error",
+      });
+    } finally {
+      if (nowSaveBtn) {
+        nowSaveBtn.disabled = false;
+        nowSaveBtn.textContent = texts.saveNow;
+      }
+    }
+  }
+
+  for (const btn of presetButtons) {
+    btn.addEventListener("click", () => {
+      const status = (btn.dataset.status ?? "online") as PresenceStatus;
+      const activity = btn.dataset.activity ?? "";
+      const detail = btn.dataset.detail ?? "";
+      if (statusSelect) statusSelect.value = status;
+      if (activityInput) activityInput.value = activity;
+      if (detailInput) detailInput.value = detail;
+    });
+  }
+
+  presenceForm?.addEventListener("submit", event => {
+    event.preventDefault();
+    const status = (statusSelect?.value ?? "online") as PresenceStatus;
+    const ttlRaw = Number.parseInt(ttlInput?.value ?? "30", 10);
+    const ttlMinutes = Number.isFinite(ttlRaw) ? ttlRaw : 30;
+    void savePresence({
+      status,
+      activity: (activityInput?.value ?? "").trim(),
+      detail: (detailInput?.value ?? "").trim(),
+      ttlMinutes,
+    });
+  });
+
+  presenceOfflineBtn?.addEventListener("click", () => {
+    void savePresence({
+      status: "sleeping",
+      activity: texts.statusLabels?.sleeping ?? "",
+      detail: "",
+      ttlMinutes: 60,
+    });
+  });
+
+  nowAddSectionBtn?.addEventListener("click", () => {
+    nowSections.push({ title: "", items: [{ label: "", text: "" }] });
+    renderNowEditor();
+  });
+
+  nowSaveBtn?.addEventListener("click", () => {
+    void saveNow();
+  });
+
+  logoutBtn?.addEventListener("click", async () => {
+    try {
+      await signOut();
+    } finally {
+      location.replace("/admin");
+    }
+  });
+
+  async function bootstrap(): Promise<void> {
+    try {
+      // 先校验后台会话，未登录立即跳转 /admin（与 /admin/posts、/admin/notes 一致）
+      await apiRequest<{ user: { id: string; username: string } }>("/api/me");
+      const [presence, nowData] = await Promise.all([
+        apiRequest<PublicPresence>("/api/public/presence"),
+        apiRequest<NowApiPayload>("/api/now"),
+      ]);
+
+      fillPresenceForm(presence);
+      nowSections = nowData.sections.map(section => ({
+        title: section.title,
+        items: section.items.map(item => ({
+          label: item.label ?? "",
+          text: item.text,
+        })),
+      }));
+
+      if (nowUpdatedAtInput) {
+        nowUpdatedAtInput.value = /^\d{4}-\d{2}-\d{2}$/.test(nowData.updatedAt)
+          ? nowData.updatedAt
+          : new Date().toISOString().slice(0, 10);
+      }
+      if (nowDefaultHintEl) {
+        nowDefaultHintEl.hidden = !nowData.isDefault;
+      }
+
+      renderNowEditor();
+      if (bannerEl) bannerEl.hidden = true;
+      if (workspaceEl) workspaceEl.hidden = false;
+    } catch (error) {
+      if (error instanceof NotLoggedInError) {
+        location.replace("/admin");
+        return;
+      }
+      if (bannerEl) {
+        bannerEl.textContent =
+          error instanceof Error ? error.message : texts.loadFailed;
+        bannerEl.classList.add("text-error");
+      }
+    }
+  }
+
+  void bootstrap();
+</script>

@@ -70,6 +70,7 @@ const month = date.getMonth() + 1;
 - 注释用中文
 - 界面文案必须走 `src/i18n/`，**不要硬编码在模板里**
 - 加文案要同时改三个文件：`types.ts`、`lang/zh.ts`、`lang/en.ts`
+- **豁免说明**：页面内的个人长散文/自述正文（如 `/profile`、`/about`、`/now` 的正文内容与个人介绍段落）豁免三文件 i18n，允许直接维护中文正文或由后台存储；但页面框架标题、导航、按钮与交互反馈文案仍必须走 `src/i18n/`
 
 ### 5. 能简单就不复杂
 
@@ -868,9 +869,9 @@ character at index 8 has a value of 20266 which is greater than 255
 src/pages/            文件路径 = 网址。index.astro → /
   [...slug]/          动态路由
   _components/        下划线开头 = 不会被当成路由
-src/content/          友链 / 说说 / 项目（仍是 Markdown 文件）
-  ⚠️ 没有 posts/ —— 文章已搬进数据库的 posts 表
-     （字段定义在 src/content.config.ts，读取走 src/db/loaders/posts.ts）
+src/content/          友链 / 项目（仍是 Markdown 文件）
+  ⚠️ 没有 posts/ 与 notes/ —— 文章和说说均已搬进 Neon PostgreSQL
+     （posts / notes 表；公开读取走 src/lib/publicPosts.ts 与 src/lib/publicNotes.ts）
 src/db/               表结构、仓库函数、Neon HTTP 驱动
                       改这一层时看本文件「数据库层的三条特殊约定」
 src/utils/            纯函数

@@ -1,6 +1,6 @@
 ---
 import { listPublicPosts } from "@/lib/publicPosts";
-import { countPublicNotes } from "@/lib/publicNotes";
+import { listPublicNotes } from "@/lib/publicNotes";
 import { setPublicCache, publicReadError } from "@/lib/publicCache";
 export const prerender = false;
 import { getCollection } from "astro:content";
@@ -12,13 +12,16 @@ import Layout from "@/layouts/Layout.astro";
 import Header from "@/components/Header.astro";
 import Footer from "@/components/Footer.astro";
 import Card from "@/components/Card.astro";
+import LivePresence from "@/components/LivePresence.astro";
 import MotionShowcase from "@/components/MotionShowcase.astro";
 import Hero from "@/components/Hero.astro";
 
+import { getNotes } from "@/utils/getNotes";
 import { getSortedPosts } from "@/utils/getSortedPosts";
 import { getUniqueTags } from "@/utils/getUniqueTags";
 import { getFriends } from "@/utils/getFriends";
 import { getProjects } from "@/utils/getProjects";
+import { summarizeNoteExcerpt } from "@/utils/noteExcerpt";
 import { getAssetPath } from "@/utils/withBase";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
@@ -29,17 +32,30 @@ const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 
 let posts: Awaited<ReturnType<typeof listPublicPosts>>;
-let notesCount: number;
+let publicNotes: Awaited<ReturnType<typeof listPublicNotes>>;
 try {
-  [posts, notesCount] = await Promise.all([
+  [posts, publicNotes] = await Promise.all([
     listPublicPosts(),
-    countPublicNotes(),
+    listPublicNotes(),
   ]);
 } catch (error) {
   return publicReadError("", error);
 }
 setPublicCache(Astro.response.headers);
 const sortedPosts = getSortedPosts(posts);
+const sortedNotes = getNotes(publicNotes);
+const notesCount = sortedNotes.length;
+const latestNote = sortedNotes[0] ?? null;
+const latestNoteExcerpt = latestNote
+  ? summarizeNoteExcerpt(latestNote.body, 72)
+  : "";
+const latestNoteDate = latestNote
+  ? new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en-US", {
+      month: "2-digit",
+      day: "2-digit",
+      timeZone: config.site.timezone,
+    }).format(latestNote.publishedAt)
+  : "";
 
 const featuredPosts = sortedPosts.filter(({ data }) => data.featured);
 
@@ -204,28 +220,53 @@ const homePath = getRelativeLocaleUrl(locale, "");
             ))
           }
         </ul>
-        <a href={getRelativeLocaleUrl(locale, "profile")} class="home-author">
-          <img
-            src={getAssetPath("favicon.png")}
-            width="36"
-            height="36"
-            alt=""
-            class="size-9 rounded-full"
-            loading="lazy"
-          />
-          <span class="min-w-0 flex-1">
-            <span class="text-base-content block text-sm font-semibold"
-              >{config.site.author}</span
+
+        {
+          latestNote && latestNoteExcerpt && (
+            <a
+              href={getRelativeLocaleUrl(locale, "notes")}
+              class="home-note-capsule group"
             >
-            <span class="text-base-content-muted block text-xs"
-              >{t.nav.about}</span
-            >
-          </span>
-          <IconArrowRight
-            class="text-base-content-muted size-4 rtl:-rotate-180"
-            aria-hidden="true"
-          />
-        </a>
+              <div class="mb-1.5 flex items-center justify-between gap-2 text-xs">
+                <span class="text-primary font-semibold">
+                  {t.presence.latestNoteTitle}
+                </span>
+                <span class="text-base-content-faint tabular-nums">
+                  {latestNoteDate}
+                </span>
+              </div>
+              <p class="text-base-content-strong group-hover:text-primary line-clamp-2 text-xs leading-6 transition-colors">
+                {latestNoteExcerpt}
+              </p>
+            </a>
+          )
+        }
+
+        <div class="home-author-block">
+          <a href={getRelativeLocaleUrl(locale, "profile")} class="home-author">
+            <img
+              src={getAssetPath("favicon.png")}
+              width="36"
+              height="36"
+              alt=""
+              class="size-9 rounded-full"
+              loading="lazy"
+            />
+            <span class="min-w-0 flex-1">
+              <span class="text-base-content block text-sm font-semibold"
+                >{config.site.author}</span
+              >
+              <span class="text-base-content-muted block text-xs"
+                >{t.nav.about}</span
+              >
+            </span>
+            <IconArrowRight
+              class="text-base-content-muted size-4 rtl:-rotate-180"
+              aria-hidden="true"
+            />
+          </a>
+          <LivePresence variant="badge" class="mt-2.5" />
+        </div>
       </aside>
     </div>
 
@@ -309,13 +350,35 @@ const homePath = getRelativeLocaleUrl(locale, "");
     background: var(--color-base-200);
   }
 
+  .home-note-capsule {
+    display: block;
+    margin-top: 0.875rem;
+    padding: 0.875rem 1rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    transition:
+      border-color 160ms ease,
+      background-color 160ms ease;
+  }
+
+  .home-note-capsule:hover,
+  .home-note-capsule:focus-visible {
+    border-color: var(--color-primary);
+    background: var(--color-base-200);
+  }
+
+  .home-author-block {
+    margin-top: 1.25rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--color-base-300);
+  }
+
   .home-author {
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    margin-top: 1.25rem;
-    padding: 1.25rem 0.25rem 0;
-    border-top: 1px solid var(--color-base-300);
+    padding: 0 0.25rem;
   }
 
   .home-author:hover,
@@ -337,7 +400,8 @@ const homePath = getRelativeLocaleUrl(locale, "");
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .browse-link {
+    .browse-link,
+    .home-note-capsule {
       transition: none;
     }
   }

@@ -1,0 +1,403 @@
+---
+/**
+ * 实时活体状态徽章 / 卡片（Live Presence）
+ * ============================================================
+ * 自包含模块：只依赖公开接口 GET /api/public/presence 与 src/i18n/。
+ *
+ * 【为什么用客户端异步拉取，而不是在页面服务端直接读 Blobs】
+ * 首页与个人主页均开启 30 秒 Netlify CDN 缓存。把实时在线状态拆成客户端异步拉取：
+ *   1. 页面 HTML 始终保持完整 CDN 缓存命中，不因实时状态拖慢首屏
+ *   2. 离线、超时或测试拦截 /api/** 时静默保持隐藏，不报错也不破坏页面排版
+ *
+ * 想删掉这个功能？
+ *   1. 删掉本文件
+ *   2. 删掉 src/pages/index.astro 与 src/pages/profile.astro 里的 import 和 <LivePresence />
+ *   3. 删掉 src/lib/presenceStore.ts 与 src/pages/api/_routes/presence.ts 的相关接口
+ * ============================================================
+ */
+import config from "@/config";
+import { useTranslations } from "@/i18n";
+import { serializeJsonLd } from "@/utils/serializeJsonLd";
+
+type Props = {
+  /** badge：首页侧栏轻量胶囊；card：个人页身份卡展开态 */
+  variant?: "badge" | "card";
+  class?: string;
+};
+
+const { variant = "badge", class: className } = Astro.props;
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+
+const i18nPayload = {
+  labels: {
+    online: t.presence.statusOnline,
+    coding: t.presence.statusCoding,
+    shader: t.presence.statusShader,
+    watching: t.presence.statusWatching,
+    listening: t.presence.statusListening,
+    reading: t.presence.statusReading,
+    away: t.presence.statusAway,
+    sleeping: t.presence.statusSleeping,
+    offline: t.presence.statusOffline,
+  },
+  time: {
+    justNow: t.presence.updatedJustNow,
+    minutesAgo: t.presence.updatedMinutesAgo,
+    hoursAgo: t.presence.updatedHoursAgo,
+  },
+};
+---
+
+<div
+  data-live-presence
+  data-variant={variant}
+  data-tone="muted"
+  role="status"
+  aria-live="polite"
+  aria-label={t.presence.ariaLabel}
+  hidden
+  class:list={[
+    "live-presence",
+    variant === "card" ? "live-presence--card" : "live-presence--badge",
+    className,
+  ]}
+>
+  <span class="live-presence__indicator" aria-hidden="true">
+    <span class="live-presence__ping" data-presence-ping hidden></span>
+    <span class="live-presence__dot" data-presence-dot></span>
+  </span>
+
+  <span class="live-presence__body min-w-0 flex-1">
+    <span
+      data-presence-label
+      class="text-base-content-strong truncate font-medium"></span>
+    <span
+      data-presence-detail
+      class="text-base-content-muted truncate text-xs"
+      hidden></span>
+  </span>
+
+  <span
+    data-presence-time
+    class="text-base-content-faint shrink-0 text-xs tabular-nums"
+    hidden></span>
+
+  <script
+    type="application/json"
+    data-presence-i18n
+    set:html={serializeJsonLd(i18nPayload)}
+  />
+</div>
+
+<style>
+  .live-presence {
+    --presence-color: var(--text-faint);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 100%;
+    border: 1px solid var(--color-base-300);
+    background: var(--color-base-100);
+  }
+
+  .live-presence[hidden] {
+    display: none;
+  }
+
+  .live-presence--badge {
+    border-radius: 9999px;
+    padding: 0.3125rem 0.75rem;
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
+
+  .live-presence--card {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+    column-gap: 0.625rem;
+    border-radius: var(--radius-field);
+    background: color-mix(in oklab, var(--color-base-200) 75%, transparent);
+    padding: 0.5rem 0.875rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .live-presence__body {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.375rem;
+  }
+
+  .live-presence--badge .live-presence__body {
+    flex-wrap: nowrap;
+  }
+
+  .live-presence__indicator {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 0.625rem;
+    height: 0.625rem;
+  }
+
+  .live-presence__dot {
+    position: relative;
+    display: block;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background-color: var(--presence-color);
+  }
+
+  .live-presence__ping {
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    background-color: color-mix(
+      in oklab,
+      var(--presence-color) 55%,
+      transparent
+    );
+    animation: live-presence-ping 2.2s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  .live-presence[data-tone="success"] {
+    --presence-color: var(--color-success);
+  }
+
+  .live-presence[data-tone="primary"] {
+    --presence-color: var(--color-primary);
+  }
+
+  .live-presence[data-tone="secondary"] {
+    --presence-color: var(--color-secondary);
+  }
+
+  .live-presence[data-tone="accent"] {
+    --presence-color: var(--color-accent);
+  }
+
+  .live-presence[data-tone="info"] {
+    --presence-color: var(--color-info);
+  }
+
+  .live-presence[data-tone="warning"] {
+    --presence-color: var(--color-warning);
+  }
+
+  .live-presence[data-tone="muted"] {
+    --presence-color: var(--text-faint);
+  }
+
+  @keyframes live-presence-ping {
+    0% {
+      transform: scale(0.95);
+      opacity: 0.75;
+    }
+    70%,
+    100% {
+      transform: scale(2.15);
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .live-presence__ping {
+      animation: none;
+      opacity: 0.35;
+    }
+  }
+</style>
+
+<script>
+  type PresenceStatus =
+    | "online"
+    | "coding"
+    | "shader"
+    | "watching"
+    | "listening"
+    | "reading"
+    | "away"
+    | "sleeping"
+    | "offline";
+
+  type PublicPresencePayload = {
+    online: boolean;
+    status: PresenceStatus;
+    activity: string;
+    detail: string;
+    updatedAt: string | null;
+    ttlMinutes: number;
+    expired: boolean;
+  };
+
+  type PresenceI18n = {
+    labels: Record<string, string>;
+    time: {
+      justNow: string;
+      minutesAgo: string;
+      hoursAgo: string;
+    };
+  };
+
+  const TONE_BY_STATUS: Record<PresenceStatus, string> = {
+    online: "success",
+    coding: "primary",
+    shader: "secondary",
+    watching: "primary",
+    listening: "accent",
+    reading: "info",
+    away: "warning",
+    sleeping: "muted",
+    offline: "muted",
+  };
+
+  function formatRelativeTime(
+    iso: string | null,
+    timeTexts: PresenceI18n["time"]
+  ): string {
+    if (!iso) return "";
+    const timestamp = Date.parse(iso);
+    if (Number.isNaN(timestamp)) return "";
+    const diffMinutes = Math.max(
+      0,
+      Math.floor((Date.now() - timestamp) / 60_000)
+    );
+    if (diffMinutes < 1) return timeTexts.justNow;
+    if (diffMinutes < 60) {
+      return timeTexts.minutesAgo.replace("{{n}}", String(diffMinutes));
+    }
+    const diffHours = Math.floor(diffMinutes / 60);
+    if (diffHours < 24) {
+      return timeTexts.hoursAgo.replace("{{n}}", String(diffHours));
+    }
+    return "";
+  }
+
+  async function fetchPublicPresence(): Promise<PublicPresencePayload | null> {
+    try {
+      const response = await fetch("/api/public/presence", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(6_000),
+      });
+      if (!response.ok) return null;
+      const data = (await response.json()) as Partial<PublicPresencePayload>;
+      if (typeof data.online !== "boolean" || typeof data.status !== "string") {
+        return null;
+      }
+      return {
+        online: data.online,
+        status: data.status as PresenceStatus,
+        activity: typeof data.activity === "string" ? data.activity : "",
+        detail: typeof data.detail === "string" ? data.detail : "",
+        updatedAt: typeof data.updatedAt === "string" ? data.updatedAt : null,
+        ttlMinutes: typeof data.ttlMinutes === "number" ? data.ttlMinutes : 30,
+        expired: Boolean(data.expired),
+      };
+    } catch {
+      // 离线、超时或测试拦截 /api/** 时静默降级，绝不打断页面浏览
+      return null;
+    }
+  }
+
+  function renderPresence(
+    root: HTMLElement,
+    data: PublicPresencePayload
+  ): void {
+    const variant = root.dataset.variant === "card" ? "card" : "badge";
+    const i18nEl = root.querySelector<HTMLScriptElement>(
+      "[data-presence-i18n]"
+    );
+    const i18n = JSON.parse(
+      i18nEl?.textContent ?? "{}"
+    ) as Partial<PresenceI18n>;
+    const labels = i18n.labels ?? {};
+    const timeTexts = i18n.time ?? {
+      justNow: "",
+      minutesAgo: "",
+      hoursAgo: "",
+    };
+
+    // 从未写入过任何状态时：首页轻量徽章保持隐藏，个人页卡片显示静谧离线态
+    if (!data.online && data.updatedAt === null && variant === "badge") {
+      root.hidden = true;
+      return;
+    }
+
+    const pingEl = root.querySelector<HTMLElement>("[data-presence-ping]");
+    const labelEl = root.querySelector<HTMLElement>("[data-presence-label]");
+    const detailEl = root.querySelector<HTMLElement>("[data-presence-detail]");
+    const timeEl = root.querySelector<HTMLElement>("[data-presence-time]");
+
+    const fallbackLabel =
+      labels[data.status] ??
+      (data.online ? labels.online : labels.offline) ??
+      "";
+    const primaryText = data.activity.trim() || fallbackLabel;
+    const detailText = data.detail.trim();
+
+    root.dataset.tone = data.online
+      ? (TONE_BY_STATUS[data.status] ?? "success")
+      : "muted";
+
+    if (pingEl) {
+      pingEl.hidden = !data.online;
+    }
+    if (labelEl) {
+      labelEl.textContent = primaryText;
+    }
+
+    if (detailEl) {
+      if (variant === "card" && detailText) {
+        detailEl.textContent = `· ${detailText}`;
+        detailEl.hidden = false;
+      } else {
+        detailEl.textContent = "";
+        detailEl.hidden = true;
+      }
+    }
+
+    if (variant === "badge" && detailText) {
+      root.title = `${primaryText} · ${detailText}`;
+    } else if (primaryText) {
+      root.title = primaryText;
+    }
+
+    if (timeEl) {
+      const relative =
+        variant === "card" && data.online
+          ? formatRelativeTime(data.updatedAt, timeTexts)
+          : "";
+      timeEl.textContent = relative;
+      timeEl.hidden = relative.length === 0;
+    }
+
+    root.hidden = primaryText.length === 0;
+  }
+
+  function initLivePresence(): void {
+    const roots = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-live-presence]")
+    ).filter(el => el.dataset.initialized !== "true");
+
+    if (roots.length === 0) return;
+    for (const root of roots) {
+      root.dataset.initialized = "true";
+    }
+
+    void fetchPublicPresence().then(data => {
+      if (!data) return;
+      for (const root of roots) {
+        renderPresence(root, data);
+      }
+    });
+  }
+
+  document.addEventListener("astro:page-load", initLivePresence);
+  initLivePresence();
+</script>

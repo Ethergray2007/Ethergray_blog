@@ -1,449 +1,369 @@
 ---
-import Layout from "@/layouts/Layout.astro";
-import Header from "@/components/Header.astro";
+/**
+ * 本站与开源致谢页  /about
+ * ============================================================
+ * 统一接入 Main.astro（content-shell + page-heading）与 Breadcrumb，
+ * 如实记录 2026-12 当前架构下真正仍在使用的技术栈与开源依赖。
+ *
+ * 想删掉这个页面？
+ *   1. 删掉本文件
+ *   2. 删掉 Header.astro 与 profile.astro 里的 /about 入口
+ * ============================================================
+ */
 import Breadcrumb from "@/components/Breadcrumb.astro";
 import Footer from "@/components/Footer.astro";
+import Header from "@/components/Header.astro";
+import Main from "@/components/Main.astro";
 import config from "@/config";
+import { useTranslations } from "@/i18n";
+import Layout from "@/layouts/Layout.astro";
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
 
 const coreProjects = [
   {
-    name: "Astro",
+    name: "Astro 7",
     role: "网站框架",
-    description: "负责整个博客的页面渲染、路由、内容组织与构建。",
+    description:
+      "负责整站动静结合渲染：友链、项目与致谢页构建期预渲染，文章、说说、近况与搜索按需 SSR 并配合边缘缓存。",
     url: "https://astro.build/",
     tag: "Framework",
-    badge: "badge-primary",
+  },
+  {
+    name: "Elysia & Better Auth",
+    role: "服务端 API 与认证",
+    description:
+      "Elysia 驱动 /api/* 全部路由，Better Auth 以无状态加密会话提供 GitHub OAuth 单博主登录保护。",
+    url: "https://elysiajs.com/",
+    tag: "Backend",
+  },
+  {
+    name: "Neon PostgreSQL & Drizzle",
+    role: "数据库与 ORM",
+    description:
+      "基于 Neon HTTP 驱动与 Drizzle ORM 存储文章、修订历史、说说与互动计数，支持在线写作实时发布与全文检索。",
+    url: "https://orm.drizzle.team/",
+    tag: "Database",
+  },
+  {
+    name: "Netlify Blobs",
+    role: "对象与轻量 KV 存储",
+    description:
+      "托管后台上传的图床图片，以及实时在线状态（Live Presence）与 /now 近况数据，免去无关的数据库冷启动。",
+    url: "https://docs.netlify.com/blobs/overview/",
+    tag: "Storage",
+  },
+  {
+    name: "Tailwind CSS 4 & daisyUI 5",
+    role: "样式与语义组件",
+    description:
+      "在 theme.css 内收敛为单一颜色与字体 token 体系，关闭内置主题冲突层，保持深浅双主题的高对比度一致性。",
+    url: "https://tailwindcss.com/",
+    tag: "Design System",
   },
   {
     name: "AstroPaper",
-    role: "博客主题 / 基础模板",
+    role: "基础主题灵感",
     description:
-      "本项目以 AstroPaper 的设计与项目结构为基础，并在此基础上进行二次开发与定制。",
+      "本项目最初以 AstroPaper 的结构与排版为起点，随后逐步演进为完整的动静结合写作与阅读系统。",
     url: "https://github.com/satnaing/astro-paper",
-    tag: "Theme",
-    badge: "badge-secondary",
-  },
-  {
-    name: "Tailwind CSS",
-    role: "样式系统",
-    description: "负责页面布局、间距、响应式设计与整体视觉样式。",
-    url: "https://tailwindcss.com/",
-    tag: "CSS",
-    badge: "badge-accent",
-  },
-  {
-    name: "daisyUI",
-    role: "UI 组件层",
-    description:
-      "为本站提供按钮、卡片、Badge、Tabs、Modal、Dropdown 等 UI 组件样式。",
-    url: "https://daisyui.com/",
-    tag: "UI",
-    badge: "badge-info",
+    tag: "Origin",
   },
 ];
 
 const tooling = [
   {
-    name: "TypeScript",
-    role: "开发语言",
-    description: "用于类型安全与项目配置、工具函数及页面逻辑。",
+    name: "TypeScript & TypeBox",
+    role: "类型与校验",
+    description: "覆盖前后端类型安全，并在 API 层负责所有入参的严格结构校验。",
     url: "https://www.typescriptlang.org/",
-  },
-  {
-    name: "Neon & Drizzle ORM",
-    role: "数据与实时搜索",
-    description:
-      "使用 Neon PostgreSQL 与 Drizzle ORM 存储文章，支持动态发布与站内实时检索。",
-    url: "https://orm.drizzle.team/",
   },
   {
     name: "Shiki",
     role: "代码高亮",
-    description: "用于博客文章中的代码语法高亮与代码展示。",
+    description:
+      "在服务端完成文章与预览中的代码语法高亮，并附带语言顶栏与复制。",
     url: "https://shiki.style/",
   },
   {
-    name: "Sharp",
-    role: "图片处理",
-    description: "用于构建过程中的图片处理与优化。",
-    url: "https://sharp.pixelplumbing.com/",
+    name: "KaTeX",
+    role: "数学公式",
+    description:
+      "配合 remark-math 与 rehype-katex 排版图形学与算法笔记中的行内及块级公式。",
+    url: "https://katex.org/",
   },
   {
-    name: "Satori",
-    role: "OG 图片",
-    description: "用于生成动态 Open Graph 社交分享图片。",
+    name: "Mermaid",
+    role: "图表渲染",
+    description:
+      "通过 astro-mermaid 在文章内直接用文本绘制流程图、时序图与架构图。",
+    url: "https://mermaid.js.org/",
+  },
+  {
+    name: "medium-zoom",
+    role: "图片灯箱",
+    description: "为文章与说说正文中的插图提供轻量的点击与键盘缩放预览体验。",
+    url: "https://github.com/francoischalifour/medium-zoom",
+  },
+  {
+    name: "Satori & Sharp",
+    role: "OG 分享图与图片优化",
+    description:
+      "动态生成中英文 Open Graph 社交分享卡片，并在构建时优化本地静态图像。",
     url: "https://github.com/vercel/satori",
   },
 ];
 
 /**
- * 「其他开源依赖」那张表。
- *
- * ⚠️ 只写**真的还在用**的包。这里原来列着 remark-collapse 和 remark-toc，
- *   而两个都早就从 package.json 里删掉了（目录功能改成读 Astro 的 headings 之后
- *   更用不着）—— 致谢页写着不存在的依赖，比漏写更糟。
+ * 「其他开源依赖」清单：只列 package.json 里确实仍在使用的包，
+ * 绝不挂已删除的历史依赖（旧版曾残留 Astro RSS / Day.js / MDX，已全部清理）。
  */
 const ecosystem = [
-  "Astro RSS",
-  "Astro Sitemap",
-  "Day.js",
-  "Lodash Kebab Case",
-  "Slugify",
+  "feed（RSS 2.0 / Atom）",
+  "@astrojs/sitemap",
   "rehype-callouts",
+  "slugify",
+  "lodash.kebabcase",
+  "PGlite（内存数据库测试）",
+  "Playwright（浏览器回归测试）",
   "ESLint",
   "Prettier",
 ];
 
-const navLinks = [
-  { label: "项目", href: "#projects" },
-  { label: "技术栈", href: "#tooling" },
-  { label: "生态依赖", href: "#ecosystem" },
-  { label: "许可证", href: "#license" },
+const architectureSteps = [
+  { title: "Astro 7", detail: "动静结合页面与路由" },
+  { title: "Elysia + Better Auth", detail: "写作 API 与 GitHub 单博主鉴权" },
+  { title: "Neon + Netlify Blobs", detail: "文章/说说入库，图床/状态走 Blobs" },
+  { title: "Netlify CDN", detail: "公开阅读页 30 秒边缘缓存" },
 ];
 ---
 
 <Layout
-  title={`致谢与开源项目 | ${config.site.title}`}
-  description="Ethergray Blog 使用的开源项目与致谢"
+  title={`${t.nav.credits} | ${config.site.title}`}
+  description={t.presence.aboutDesc}
 >
   <Header />
   <Breadcrumb />
 
-  <main
-    id="main-content"
-    class="mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6 lg:px-8"
-  >
-    <!-- Hero -->
-    <section class="py-8 sm:py-12 lg:py-16">
-      {
-        /*
-        ⚠️ 两处 min-w-0 都是为了 .stats（见下面那段注释），删掉就会破版。
-      */
-      }
-      <div
-        class="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-end"
-      >
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="badge badge-primary badge-soft"> Open Source </span>
-            <span class="badge badge-outline"> Acknowledgements </span>
-          </div>
-
-          <h1
-            class="mt-5 max-w-4xl text-4xl font-black tracking-[-0.04em] sm:text-5xl lg:text-6xl"
+  <Main pageTitle={t.nav.credits} pageDesc={t.presence.aboutDesc}>
+    <div class="space-y-12">
+      {/* 1. 核心开源架构 */}
+      <section id="projects" class="scroll-mt-24">
+        <div class="mb-6">
+          <p
+            class="text-primary text-xs font-semibold tracking-[0.2em] uppercase"
           >
-            这个博客，
-            <br />
-            <span class="text-primary">站在很多开源项目上。</span>
-          </h1>
-
-          <p class="text-base-content-muted mt-6 max-w-3xl text-base leading-8">
-            Ethergray Blog
-            并不是从零开始编写的。这个页面记录本站使用的主要开源项目，
-            并向这些项目的作者、维护者和贡献者表示感谢。
+            Core Stack
+          </p>
+          <h2 class="section-heading mt-1">核心技术栈与开源项目</h2>
+          <p class="section-lede">
+            构成本站动静结合架构、写作后台与视觉系统的主要依赖。
           </p>
         </div>
 
-        {
-          /*
-          ⚠️ `min-w-0` 不能删 —— 这是手机端整页能左右晃的原因。
-
-          里面那个 `.stats` 是 daisyUI 的 **inline-grid + grid-auto-flow: column**，
-          它自己声明了 overflow-x: auto（本来就能横向滚），但那是"内容比容器宽"
-          时才生效的。问题出在**容器本身**：
-
-            两个 .stat 各 174px + 卡片的 p-6（左右各 24px） ≈ 397px
-            → 这个宽度成了卡片的 **min-content 宽度**
-            → 卡片是 grid 项，而 grid 项的 min-width 默认是 auto
-            → 外层那个单列 grid 被撑到 397px，整页跟着变宽
-
-          症状很迷惑：320px 的机器上页面宽 413px、能左右滑；
-          而 390px 的手机反而正常 —— 因为 397px 刚好挤得进 390px 的容器。
-          换句话说**只有 360px 以下的机型才会看到这个问题**。
-
-          加上 min-w-0 之后，列宽重新由容器决定，.stats 退回它自己的
-          横向滚动（卡宽不够时能划着看，不会顶破整页）。
-        */
-        }
-        <div class="card border-base-300 bg-base-100 min-w-0 border shadow-sm">
-          <div class="card-body p-6">
-            <div class="flex items-center justify-between">
-              <span class="text-base-content-faint text-sm"> 本页涵盖 </span>
-              <span class="badge badge-primary"> OSS </span>
-            </div>
-
-            <div class="stats bg-base-200 mt-4">
-              <div class="stat p-4">
-                <div class="stat-title">核心项目</div>
-                <div class="stat-value text-3xl">4</div>
-                <div class="stat-desc">Framework / Theme / UI</div>
-              </div>
-
-              <div class="stat p-4">
-                <div class="stat-title">工具依赖</div>
-                <div class="stat-value text-3xl">6+</div>
-                <div class="stat-desc">Content / Build / Tooling</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Quick nav -->
-    <div class="mb-10 overflow-x-auto">
-      <div class="join min-w-max">
-        {
-          navLinks.map(link => (
-            <a href={link.href} class="btn btn-sm join-item btn-outline">
-              {link.label}
-            </a>
-          ))
-        }
-      </div>
-    </div>
-
-    <!-- Core projects -->
-    <section id="projects" class="scroll-mt-24">
-      <div class="mb-6">
-        <p
-          class="text-primary text-xs font-semibold tracking-[0.2em] uppercase"
-        >
-          Core Stack
-        </p>
-        <h2 class="section-heading">核心开源项目</h2>
-        <p class="text-base-content-muted mt-2 max-w-2xl text-sm leading-7">
-          构成本站整体框架、主题与 UI 的主要项目。
-        </p>
-      </div>
-
-      <div class="grid gap-4 md:grid-cols-2">
-        {
-          coreProjects.map(project => (
-            <article class="card border-base-300 bg-base-100 border shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg">
-              <div class="card-body p-6">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
+        <div class="grid gap-4 md:grid-cols-2">
+          {
+            coreProjects.map(project => (
+              <article class="border-base-300 bg-base-100 rounded-box flex flex-col justify-between border p-5 sm:p-6">
+                <div>
+                  <div class="flex items-start justify-between gap-3">
                     <div class="flex flex-wrap items-center gap-2">
-                      <span class={`badge ${project.badge} badge-soft`}>
+                      <span class="badge badge-outline badge-sm border-primary/40 text-primary">
                         {project.tag}
                       </span>
-                      <span class="badge badge-ghost">{project.role}</span>
+                      <span class="badge badge-ghost badge-sm">
+                        {project.role}
+                      </span>
                     </div>
 
-                    <h3 class="mt-4 text-2xl font-black">{project.name}</h3>
+                    <a
+                      href={project.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      class="btn btn-circle btn-ghost btn-xs"
+                      aria-label={`打开 ${project.name}`}
+                      title={`打开 ${project.name}`}
+                    >
+                      ↗
+                    </a>
                   </div>
 
+                  <h3 class="subsection-heading mt-4">{project.name}</h3>
+                  <p class="text-base-content-strong mt-2 text-sm leading-7">
+                    {project.description}
+                  </p>
+                </div>
+
+                <div class="mt-4 flex justify-end">
                   <a
                     href={project.url}
                     target="_blank"
                     rel="noreferrer"
-                    class="btn btn-circle btn-ghost btn-sm"
-                    aria-label={`打开 ${project.name}`}
-                    title={`打开 ${project.name}`}
+                    class="link link-hover text-primary text-xs font-medium"
                   >
-                    ↗
+                    访问项目 →
                   </a>
                 </div>
-
-                <p class="text-base-content-muted mt-4 leading-7">
-                  {project.description}
-                </p>
-
-                <div class="card-actions mt-6 justify-between">
-                  <span class="text-base-content-faint text-xs">
-                    Open Source
-                  </span>
-
-                  <a
-                    href={project.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    class="btn btn-sm btn-ghost"
-                  >
-                    查看项目 →
-                  </a>
-                </div>
-              </div>
-            </article>
-          ))
-        }
-      </div>
-    </section>
-
-    <!-- Architecture -->
-    <section class="py-12 sm:py-16">
-      <div
-        class="card border-base-300 bg-base-100 overflow-hidden border shadow-sm"
-      >
-        <div class="card-body p-6 sm:p-8">
-          <div
-            class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"
-          >
-            <div>
-              <p
-                class="text-primary text-xs font-semibold tracking-[0.2em] uppercase"
-              >
-                How It Fits Together
-              </p>
-              <h2 class="mt-2 text-2xl font-black">它们是怎样组合起来的？</h2>
-            </div>
-
-            <div class="badge badge-info badge-soft">
-              Astro + Tailwind + daisyUI
-            </div>
-          </div>
-
-          <ul class="steps steps-vertical lg:steps-horizontal mt-8 w-full">
-            <li class="step step-primary">Astro</li>
-            <li class="step step-primary">Tailwind CSS</li>
-            <li class="step step-primary">daisyUI</li>
-            <li class="step">Blog Content</li>
-          </ul>
-
-          <div class="alert alert-info alert-soft mt-8">
-            <span>
-              Astro 负责网站本身，Tailwind 负责底层样式与布局，daisyUI
-              提供可复用的 UI 组件，Markdown / MDX 则负责博客内容。
-            </span>
-          </div>
+              </article>
+            ))
+          }
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- Tooling -->
-    <section id="tooling" class="scroll-mt-24">
-      <div class="mb-6">
-        <p
-          class="text-primary text-xs font-semibold tracking-[0.2em] uppercase"
-        >
-          Tooling
-        </p>
-        <h2 class="section-heading">内容与构建工具</h2>
-      </div>
+      {/* 2. 它们如何协同工作 */}
+      <section aria-labelledby="architecture-heading">
+        <div class="border-base-300 bg-base-100 rounded-box border p-6 sm:p-7">
+          <p
+            class="text-primary text-xs font-semibold tracking-[0.2em] uppercase"
+          >
+            Architecture
+          </p>
+          <h2 id="architecture-heading" class="subsection-heading mt-1">
+            它们是怎样组合起来的？
+          </h2>
 
-      <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {
-          tooling.map(item => (
-            <article class="card border-base-300 bg-base-100 border shadow-sm">
-              <div class="card-body p-5">
-                <div class="flex items-center justify-between gap-3">
-                  <h3 class="text-lg font-bold">{item.name}</h3>
+          <ol class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {
+              architectureSteps.map((step, index) => (
+                <li class="border-base-300 bg-base-200/60 rounded-field border p-4">
+                  <span class="text-primary font-mono text-xs font-semibold">
+                    0{index + 1}
+                  </span>
+                  <p class="mt-1 text-sm font-bold">{step.title}</p>
+                  <p class="text-base-content-muted mt-1 text-xs leading-5">
+                    {step.detail}
+                  </p>
+                </li>
+              ))
+            }
+          </ol>
+        </div>
+      </section>
 
-                  <span class="badge badge-outline badge-sm">{item.role}</span>
+      {/* 3. 排版、媒体与互动工具 */}
+      <section id="tooling" class="scroll-mt-24">
+        <div class="mb-6">
+          <p
+            class="text-primary text-xs font-semibold tracking-[0.2em] uppercase"
+          >
+            Tooling
+          </p>
+          <h2 class="section-heading mt-1">内容渲染与构建工具</h2>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {
+            tooling.map(item => (
+              <article class="border-base-300 bg-base-100 rounded-box flex flex-col justify-between border p-5">
+                <div>
+                  <div class="flex items-center justify-between gap-2">
+                    <h3 class="text-base font-bold">{item.name}</h3>
+                    <span class="badge badge-outline badge-xs">
+                      {item.role}
+                    </span>
+                  </div>
+                  <p class="text-base-content-muted mt-2.5 text-sm leading-6">
+                    {item.description}
+                  </p>
                 </div>
 
-                <p class="text-base-content-muted mt-3 text-sm leading-7">
-                  {item.description}
-                </p>
-
-                <div class="card-actions mt-4 justify-end">
+                <div class="mt-4 flex justify-end">
                   <a
                     href={item.url}
                     target="_blank"
                     rel="noreferrer"
-                    class="btn btn-ghost btn-sm"
+                    class="link link-hover text-primary text-xs font-medium"
                   >
                     官方项目 →
                   </a>
                 </div>
-              </div>
-            </article>
-          ))
-        }
-      </div>
-    </section>
+              </article>
+            ))
+          }
+        </div>
+      </section>
 
-    <!-- Ecosystem -->
-    <section id="ecosystem" class="scroll-mt-24 py-12 sm:py-16">
-      <div
-        class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
-      >
-        <div>
-          <p
-            class="text-primary text-xs font-semibold tracking-[0.2em] uppercase"
-          >
-            Ecosystem
-          </p>
-          <h2 class="section-heading">其他开源依赖</h2>
+      {/* 4. 其他开源依赖 */}
+      <section id="ecosystem" class="scroll-mt-24">
+        <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p
+              class="text-primary text-xs font-semibold tracking-[0.2em] uppercase"
+            >
+              Ecosystem
+            </p>
+            <h2 class="section-heading mt-1">其他开源依赖</h2>
+          </div>
+          <span class="badge badge-ghost badge-sm">package.json</span>
         </div>
 
-        <div class="badge badge-ghost">npm dependencies</div>
-      </div>
-
-      <div class="card border-base-300 bg-base-100 border shadow-sm">
-        <div class="card-body p-6">
+        <div class="border-base-300 bg-base-100 rounded-box border p-5 sm:p-6">
           <div class="flex flex-wrap gap-2">
             {
               ecosystem.map(item => (
-                <span class="badge badge-outline py-4">{item}</span>
+                <span class="badge badge-outline py-3">{item}</span>
               ))
             }
           </div>
 
-          <div class="divider"></div>
-
-          <p class="text-base-content-muted text-sm leading-7">
-            上述依赖主要用于 RSS、Sitemap、日期处理、Slug、
-            Markdown/Remark/Rehype 处理、代码高亮、代码质量检查与格式化等工作。
+          <p class="text-base-content-muted mt-4 text-sm leading-7">
+            以上依赖均真实存在于当前仓库中，负责 RSS/Atom 订阅源生成、站点地图、
+            Markdown 提示块、Slug 规范化、离线自动化测试以及代码风格与类型检查。
           </p>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- Thanks -->
-    <section class="py-4">
-      <div class="card border-primary/20 bg-primary/5 border shadow-sm">
-        <div class="card-body p-6 sm:p-8">
-          <div class="grid gap-6 lg:grid-cols-[1fr_auto] lg:items-center">
+      {/* 5. 致谢与许可证 */}
+      <section id="license" class="scroll-mt-24 space-y-4">
+        <div
+          class="border-primary/25 bg-primary/5 rounded-box border p-6 sm:p-7"
+        >
+          <div
+            class="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between"
+          >
             <div>
-              <div class="badge badge-primary badge-soft">Thank You</div>
-
-              <h2 class="section-heading">感谢每一位开源贡献者</h2>
-
-              <p class="text-base-content-strong mt-4 max-w-3xl leading-8">
-                感谢所有维护这些项目的人。正是这些开源项目，
-                让个人开发者可以在已有成果之上继续学习、修改和创造。
+              <h2 class="subsection-heading">感谢每一位开源贡献者</h2>
+              <p
+                class="text-base-content-strong mt-2 max-w-2xl text-sm leading-7"
+              >
+                正是这些持续维护的开源项目，让个人开发者可以在清晰可靠的底座上不断学习、实验并构建属于自己的网络空间。
               </p>
             </div>
+            <a
+              href="https://github.com/satnaing/astro-paper"
+              target="_blank"
+              rel="noreferrer"
+              class="btn btn-primary btn-sm shrink-0 self-start sm:self-center"
+            >
+              感谢 AstroPaper →
+            </a>
+          </div>
+        </div>
 
-            <div class="flex lg:justify-end">
-              <a
-                href="https://github.com/satnaing/astro-paper"
-                target="_blank"
-                rel="noreferrer"
-                class="btn btn-primary"
-              >
-                感谢 AstroPaper →
-              </a>
+        <details
+          class="collapse-arrow border-base-300 bg-base-100 rounded-box collapse border"
+        >
+          <summary class="collapse-title text-base font-bold">
+            许可证与使用说明
+          </summary>
+          <div class="collapse-content">
+            <div
+              class="text-base-content-muted space-y-2.5 pt-1 text-sm leading-7"
+            >
+              <p>
+                本仓库当前保留的主许可证为 MIT
+                License，原许可证文件中的版权信息属于 Sat Naing。
+              </p>
+              <p>
+                各第三方依赖拥有各自的许可证与版权声明。本页面用于如实记录技术栈并致谢上游项目，具体使用与再分发请以各项目仓库的许可证文件为准。
+              </p>
             </div>
           </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- License -->
-    <section id="license" class="scroll-mt-24 pt-12">
-      <div class="collapse-arrow border-base-300 bg-base-100 collapse border">
-        <input type="checkbox" />
-        <div class="collapse-title text-lg font-bold">许可证与使用说明</div>
-
-        <div class="collapse-content">
-          <div class="text-base-content-muted pt-2 text-sm leading-7">
-            <p>
-              本仓库当前保留的主许可证为 MIT
-              License，原许可证文件中的版权信息属于 Sat Naing。
-            </p>
-
-            <p class="mt-3">
-              不同第三方依赖拥有各自的许可证与版权声明。本页面用于致谢与展示项目来源，
-              具体使用和再分发时请以各项目仓库及其许可证文件为准。
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
+        </details>
+      </section>
+    </div>
+  </Main>
 
   <Footer />
 </Layout>

@@ -3,113 +3,44 @@
  * /now 页面（近况）
  * ============================================================
  * 这个页面回答一个问题：我现在在干什么？
- * 灵感来自 nownownow.com —— 很多人用它代替"关于我"里那些永远不过期的空话。
+ * 灵感来自 nownownow.com —— 用鲜活的近况代替「关于我」里永远不过期的空话。
  *
- * 内容直接写在下面的 sections 数组里，改内容只改这里就行。
- * 没做成内容集合（Content Collection），因为这是**单个页面**，
- * 用集合反而要多建文件和多写一套 schema，不划算。
+ * 【为什么改为按需 SSR + Netlify Blobs】
+ * 近况内容已接入后台（/admin/status）可视化编辑，数据存在 Netlify Blobs 单键 JSON
+ * （src/lib/nowStore.ts），未写入时自动回落 2026-12 默认近况。
+ * 配合 30 秒 Netlify CDN 缓存，在后台保存后无需改代码或重建整站即可上线。
  *
  * 想删掉这个页面？
  *   1. 删掉 src/pages/now.astro
  *   2. 删掉 Header.astro 里的「近况」链接（桌面和移动各一处）
- *   3. 删掉 i18n 里的 nav.now / pages.nowTitle / pages.nowDesc（可选）
+ *   3. 删掉 src/lib/nowStore.ts 与 /admin/status 里的近况编辑器（可选）
  * ============================================================
  */
-import Layout from "@/layouts/Layout.astro";
-import Header from "@/components/Header.astro";
-import Footer from "@/components/Footer.astro";
 import Breadcrumb from "@/components/Breadcrumb.astro";
+import Footer from "@/components/Footer.astro";
+import Header from "@/components/Header.astro";
 import Main from "@/components/Main.astro";
-
-import { useTranslations } from "@/i18n";
 import config from "@/config";
+import { useTranslations } from "@/i18n";
+import Layout from "@/layouts/Layout.astro";
+import { formatNowUpdatedAt, getEffectiveNowData } from "@/lib/nowStore";
+import { publicReadError, setPublicCache } from "@/lib/publicCache";
+
+export const prerender = false;
 
 const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 
-/** 一项内容：要么是一句话，要么是"标题 + 说明" */
-type Item =
-  | string
-  | {
-      label: string;
-      text: string;
-    };
+let nowData: Awaited<ReturnType<typeof getEffectiveNowData>>["data"];
+try {
+  ({ data: nowData } = await getEffectiveNowData());
+} catch (error) {
+  return publicReadError("", error);
+}
 
-type Section = {
-  title: string;
-  items: Item[];
-};
+setPublicCache(Astro.response.headers);
 
-/**
- * 页面内容 —— 想更新近况，只改这个数组。
- * 建议每次更新都顺手改一下下面的 updatedAt。
- *
- * 【更新的原则】
- *   写"已经做到的"和"正在做的"，不写空泛的计划。
- *   每次有实质进展就回来改一次 —— 这个页面的价值就在于它是新鲜的。
- */
-const updatedAt = "2026-09-30";
-
-const sections: Section[] = [
-  {
-    title: "在做",
-    items: [
-      "把这个博客从一个现成的模板，改造成自己的东西 —— 现在轮廓已经有了。",
-      "学 TypeScript，然后深入 Astro —— 边学边拿这个博客练手。",
-    ],
-  },
-  {
-    title: "在学",
-    items: [
-      {
-        label: "TypeScript",
-        text: "类型、泛型、异步，目标是能读懂任意一个 TS 项目。",
-      },
-      {
-        label: "Astro",
-        text: "路由、组件、内容集合，以及静态与动态渲染怎么配合。",
-      },
-      {
-        label: "服务端与数据库",
-        text: "从零接上了接口、数据库和登录，也理解了静态页面和服务端各适合做什么。",
-      },
-      { label: "算法与图形学", text: "长期方向，进展慢但不打算停。" },
-    ],
-  },
-  {
-    title: "接下来",
-    items: [
-      "把博客真正用起来 —— 先写几篇自己的东西，再谈功能。",
-      "继续补阅读体验上的细节，边用边发现问题。",
-    ],
-  },
-  {
-    title: "这个网站",
-    items: [
-      "用 Astro 构建，部署在 Netlify。文章页面是纯静态的，走 CDN。",
-      {
-        label: "写文章",
-        text: "有一个只给自己用的后台，登录后可以在线写、改、发布，不用碰代码。",
-      },
-      {
-        label: "登录",
-        text: "用 GitHub 账号登录，只有我的账号能进 —— 没有密码需要记。",
-      },
-      "没有追踪脚本，没有广告，没有评论框。",
-      "源码在 GitHub 上公开。",
-    ],
-  },
-];
-
-/** 把日期显示成 2026年9月29日 这种格式，和站内其他日期保持一致 */
-const updatedAtText = (() => {
-  const [year, month, day] = updatedAt.split("-");
-  return locale === "zh"
-    ? `${year}年${Number(month)}月${Number(day)}日`
-    : new Intl.DateTimeFormat("en", { dateStyle: "long" }).format(
-        new Date(updatedAt)
-      );
-})();
+const updatedAtText = formatNowUpdatedAt(nowData.updatedAt, locale);
 ---
 
 <Layout
@@ -121,28 +52,21 @@ const updatedAtText = (() => {
   <Breadcrumb />
 
   <Main pageTitle={t.pages.nowTitle} pageDesc={t.pages.nowDesc}>
-    <!-- 更新日期 -->
     <p class="text-base-content-muted mb-8 text-sm">
-      最后更新：{updatedAtText}
+      {t.presence.nowUpdatedLabel}
+      <span class="tabular-nums">{updatedAtText}</span>
     </p>
 
     <div class="space-y-8">
       {
-        sections.map(section => (
+        nowData.sections.map(section => (
           <section class="card card-border bg-base-100 shadow-sm">
             <div class="card-body gap-4 p-5 sm:p-6">
               <h2 class="subsection-heading">{section.title}</h2>
 
               <ul class="space-y-3">
                 {section.items.map(item =>
-                  typeof item === "string" ? (
-                    <li class="text-base-content-strong flex gap-3 leading-7">
-                      <span class="text-primary shrink-0" aria-hidden="true">
-                        —
-                      </span>
-                      <span>{item}</span>
-                    </li>
-                  ) : (
+                  item.label ? (
                     <li class="flex gap-3 leading-7">
                       <span class="text-primary shrink-0" aria-hidden="true">
                         —
@@ -155,6 +79,13 @@ const updatedAtText = (() => {
                         </span>
                       </span>
                     </li>
+                  ) : (
+                    <li class="text-base-content-strong flex gap-3 leading-7">
+                      <span class="text-primary shrink-0" aria-hidden="true">
+                        —
+                      </span>
+                      <span>{item.text}</span>
+                    </li>
                   )
                 )}
               </ul>
@@ -165,7 +96,7 @@ const updatedAtText = (() => {
     </div>
 
     <p class="text-base-content-faint mt-10 text-sm leading-7">
-      这个页面不定期更新。内容风格参考了
+      这个页面不定期在后台直接更新。内容风格参考了
       <a
         href="https://nownownow.com/about"
         target="_blank"

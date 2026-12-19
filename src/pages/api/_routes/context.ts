@@ -18,6 +18,8 @@
  */
 import type { Db } from "../../../db/client.ts";
 import type { MediaStore } from "../../../lib/mediaStore.ts";
+import type { NowStore } from "../../../lib/nowStore.ts";
+import type { PresenceStore } from "../../../lib/presenceStore.ts";
 
 /** HTTP 处理函数能拿到的东西 */
 export type ApiContext = {
@@ -26,6 +28,12 @@ export type ApiContext = {
 
   /** 媒体对象存储，由 index.ts 注入。测试时可换成内存实现 */
   mediaStore: MediaStore;
+
+  /** 实时状态存储，由 index.ts 注入。测试时可换成内存实现 */
+  presenceStore: PresenceStore;
+
+  /** /now 近况存储，由 index.ts 注入。测试时可换成内存实现 */
+  nowStore: NowStore;
 
   /** 原始请求。读 Cookie 头、读请求体都从这里来 */
   request: Request;
