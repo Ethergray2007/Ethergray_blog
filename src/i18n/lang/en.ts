@@ -607,4 +607,16 @@ export default {
     showcaseClipBadge: "Favorite Scene",
     showcaseClipCaption: "A brief breather · muted loop",
   },
+
+  wikiLinks: {
+    backlinksTitle: "Backlinks",
+    backlinksDesc: "Posts on this site that reference this article",
+    backlinksCount: "{{n}} references",
+    previewLoading: "Loading preview…",
+    previewNotFound: "This entry is not published or unavailable for preview",
+    previewReadingTime: "~{{minutes}} min read",
+    searchKindPost: "Post",
+    searchKindNote: "Note",
+    searchKindProject: "Project",
+  },
 } satisfies UIStrings;

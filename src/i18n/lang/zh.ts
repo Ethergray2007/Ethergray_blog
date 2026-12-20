@@ -602,4 +602,16 @@ export default {
     showcaseClipBadge: "心动画面",
     showcaseClipCaption: "片刻放空 · 静音循环片段",
   },
+
+  wikiLinks: {
+    backlinksTitle: "反向引用",
+    backlinksDesc: "以下站内文章提到了本文",
+    backlinksCount: "{{n}} 篇引用",
+    previewLoading: "正在加载文章预览……",
+    previewNotFound: "该词条尚未公开发布或暂不可预览",
+    previewReadingTime: "约 {{minutes}} 分钟阅读",
+    searchKindPost: "文章",
+    searchKindNote: "说说",
+    searchKindProject: "项目",
+  },
 } satisfies UIStrings;

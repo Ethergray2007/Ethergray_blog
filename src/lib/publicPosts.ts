@@ -18,7 +18,16 @@ import {
   type PostMetadataRow,
   type PublicPostRevisionNode,
 } from "../db/repositories/posts.ts";
+import {
+  listBacklinksForSlug,
+  type PublicBacklinkRow,
+} from "../db/repositories/postLinks.ts";
 import type { PostRow } from "../db/schema.ts";
+import {
+  calculateReadingTime,
+  type ReadingTimeResult,
+} from "../utils/readingTime.ts";
+import { normalizeWikiSlug } from "../utils/wikiLinks.ts";
 import { postSchema, type PublicPostData } from "./postSchema.ts";
 
 export type PublicPost = {
@@ -29,6 +38,16 @@ export type PublicPost = {
 };
 
 export type PublicPostRevision = PublicPostRevisionNode;
+export type PublicBacklink = PublicBacklinkRow;
+export type PublicPostPreview = {
+  slug: string;
+  title: string;
+  description: string;
+  pubDatetime: string;
+  readingTime: ReadingTimeResult;
+  stage: string | null;
+  url: string;
+};
 
 function toPublicPost(row: PostMetadataRow | PostRow): PublicPost {
   return {
@@ -108,4 +127,40 @@ export async function listPublicPostRevisions(
   const slug = postIdOrSlug.trim();
   if (!slug) return [];
   return listPublicPostRevisionsBySlug(db, slug, cutoff, limit);
+}
+
+/**
+ * 读取指向目标文章 slug 的公开反向引用列表（严格排除草稿、回收站与未到点定时文章）。
+ */
+export async function listPublicBacklinks(
+  slug: string,
+  db: Db = getDb(),
+  now = new Date()
+): Promise<PublicBacklink[]> {
+  return listBacklinksForSlug(db, slug, now);
+}
+
+/**
+ * 读取单篇公开文章的轻量悬停预览信息（不含正文，草稿/未公开/不存在返回 null）。
+ */
+export async function getPublicPostPreview(
+  slug: string,
+  db: Db = getDb(),
+  now = new Date()
+): Promise<PublicPostPreview | null> {
+  const normalized = normalizeWikiSlug(slug);
+  if (!normalized) return null;
+
+  const post = await getPublicPost(normalized, db, now);
+  if (!post) return null;
+
+  return {
+    slug: post.id,
+    title: post.data.title,
+    description: post.data.description,
+    pubDatetime: post.data.pubDatetime.toISOString(),
+    readingTime: calculateReadingTime(post.body),
+    stage: post.data.stage ?? null,
+    url: `/posts/${encodeURIComponent(post.id)}/`,
+  };
 }

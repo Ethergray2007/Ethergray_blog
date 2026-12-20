@@ -50,6 +50,33 @@
       @apply text-base-content hover:text-primary wrap-break-word underline decoration-dashed underline-offset-4 focus-visible:no-underline;
     }
 
+    a.wiki-link {
+      padding: 0.05em 0.25em;
+      border-radius: 0.25rem;
+      text-decoration-style: dotted;
+      text-decoration-color: color-mix(
+        in oklab,
+        var(--color-primary) 65%,
+        transparent
+      );
+      background-color: color-mix(
+        in oklab,
+        var(--color-primary) 7%,
+        transparent
+      );
+      transition:
+        background-color 0.15s ease,
+        color 0.15s ease;
+    }
+
+    a.wiki-link:hover {
+      background-color: color-mix(
+        in oklab,
+        var(--color-primary) 15%,
+        transparent
+      );
+    }
+
     ul {
       @apply overflow-x-clip;
     }

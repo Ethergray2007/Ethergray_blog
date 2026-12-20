@@ -732,4 +732,16 @@ export interface UIStrings {
     showcaseClipBadge: string;
     showcaseClipCaption: string;
   };
+  /** 双向链接、反向引用、悬停词条预览卡与全站扩域搜索徽章 */
+  wikiLinks: {
+    backlinksTitle: string;
+    backlinksDesc: string;
+    backlinksCount: string;
+    previewLoading: string;
+    previewNotFound: string;
+    previewReadingTime: string;
+    searchKindPost: string;
+    searchKindNote: string;
+    searchKindProject: string;
+  };
 }

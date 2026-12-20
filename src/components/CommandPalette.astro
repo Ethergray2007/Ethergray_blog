@@ -250,6 +250,9 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
       actionCalmModeOff: t.readingExtras.actionCalmModeOff,
       calmModeEnabled: t.readingExtras.calmModeEnabled,
       calmModeDisabled: t.readingExtras.calmModeDisabled,
+      kindPost: t.wikiLinks.searchKindPost,
+      kindNote: t.wikiLinks.searchKindNote,
+      kindProject: t.wikiLinks.searchKindProject,
     },
   })}
 />
@@ -367,7 +370,48 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
     color: var(--color-primary);
   }
 
+  .command-item__title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .command-item__badge {
+    flex-shrink: 0;
+    padding: 0.0625rem 0.4rem;
+    border-radius: 9999px;
+    border: 1px solid var(--color-base-300);
+    background-color: var(--color-base-200);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--text-muted);
+  }
+
+  .command-item__badge[data-kind="post"] {
+    border-color: color-mix(in oklab, var(--color-primary) 28%, transparent);
+    background-color: color-mix(
+      in oklab,
+      var(--color-primary) 10%,
+      transparent
+    );
+    color: var(--color-primary);
+  }
+
+  .command-item__badge[data-kind="project"] {
+    border-color: color-mix(in oklab, var(--color-secondary) 28%, transparent);
+    background-color: color-mix(
+      in oklab,
+      var(--color-secondary) 10%,
+      transparent
+    );
+    color: var(--color-secondary);
+  }
+
   .command-item__title {
+    min-width: 0;
     font-size: 0.9375rem;
     font-weight: 600;
     line-height: 1.4;
@@ -437,6 +481,7 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
   import {
     MAX_SEARCH_QUERY_LENGTH,
     splitHighlightSegments,
+    type PublicSearchKind,
     type PublicSearchResult,
   } from "@/utils/publicSearch";
   import { showToast } from "@/utils/toast";
@@ -451,6 +496,7 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
     | {
         id: string;
         group: "posts";
+        kind: PublicSearchKind;
         title: string;
         description: string;
         href: string;
@@ -679,6 +725,7 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
         ? postResults.map((post, idx) => ({
             id: `cmd-post-${idx}`,
             group: "posts",
+            kind: post.kind ?? "post",
             title: post.title,
             description: post.description,
             href: post.url,
@@ -725,10 +772,31 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
           btn.className = "command-item";
           btn.setAttribute("aria-selected", "false");
 
-          const titleEl = document.createElement("span");
-          titleEl.className = "command-item__title";
-          appendHighlighted(titleEl, item.title, query);
-          btn.append(titleEl);
+          if (item.group === "posts") {
+            const titleRow = document.createElement("span");
+            titleRow.className = "command-item__title-row";
+
+            const badge = document.createElement("span");
+            badge.className = "command-item__badge";
+            badge.dataset.kind = item.kind;
+            badge.textContent =
+              item.kind === "project"
+                ? (texts.kindProject ?? "")
+                : item.kind === "note"
+                  ? (texts.kindNote ?? "")
+                  : (texts.kindPost ?? "");
+
+            const titleEl = document.createElement("span");
+            titleEl.className = "command-item__title";
+            appendHighlighted(titleEl, item.title, query);
+            titleRow.append(badge, titleEl);
+            btn.append(titleRow);
+          } else {
+            const titleEl = document.createElement("span");
+            titleEl.className = "command-item__title";
+            appendHighlighted(titleEl, item.title, query);
+            btn.append(titleEl);
+          }
 
           if (item.group === "posts" && item.description) {
             const descEl = document.createElement("span");

@@ -1,0 +1,572 @@
+---
+/**
+ * 悬停词条预览卡（LinkPreview）
+ * ============================================================
+ * 自包含模块：委托监听正文区（#article）内 `[data-wiki-link]` 与站内 `/posts/` 链接的
+ * 鼠标悬停（220ms 防抖）与键盘焦点，异步拉取 `/api/public-link-preview` 并在锚点旁弹出
+ * 轻量词条摘要卡（内存缓存、视口边界防溢出定位、Escape / 移出关闭，全程 textContent 零 innerHTML）。
+ *
+ * 想删掉这个功能？
+ *   1. 删掉本文件
+ *   2. 删掉文章页里的 import 与 <LinkPreview /> 两行
+ *   3. 删掉 src/pages/api/public-link-preview.ts
+ * ============================================================
+ */
+import { getAssetPath } from "@/utils/withBase";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+---
+
+<div
+  id="wiki-link-preview"
+  class="wiki-preview-card"
+  role="tooltip"
+  aria-live="polite"
+  hidden
+  data-endpoint={getAssetPath("api/public-link-preview")}
+  data-locale={locale}
+  data-loading={t.wikiLinks.previewLoading}
+  data-not-found={t.wikiLinks.previewNotFound}
+  data-reading-time={t.wikiLinks.previewReadingTime}
+  data-stage-seedling={t.garden.stageSeedling}
+  data-stage-budding={t.garden.stageBudding}
+  data-stage-evergreen={t.garden.stageEvergreen}
+>
+</div>
+
+<style is:global>
+  .wiki-preview-card {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 60;
+    width: min(20rem, calc(100vw - 1.5rem));
+    padding: 0.875rem 1rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+    box-shadow:
+      0 14px 36px rgb(10 12 20 / 0.16),
+      0 2px 8px rgb(10 12 20 / 0.08);
+    pointer-events: auto;
+    transition: opacity 0.14s ease;
+  }
+
+  [data-theme="dark"] .wiki-preview-card {
+    background-color: var(--color-base-200);
+    border-color: color-mix(
+      in oklab,
+      var(--color-base-content) 14%,
+      var(--color-base-300)
+    );
+    box-shadow:
+      0 16px 40px rgb(0 0 0 / 0.55),
+      0 2px 10px rgb(0 0 0 / 0.35);
+  }
+
+  .wiki-preview-card[hidden] {
+    display: none;
+  }
+
+  .wiki-preview-card__header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .wiki-preview-card__title {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--color-base-content);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .wiki-preview-card__stage {
+    flex-shrink: 0;
+    padding: 0.125rem 0.5rem;
+    border-radius: 9999px;
+    border: 1px solid var(--color-base-300);
+    background-color: var(--color-base-200);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--text-muted);
+  }
+
+  .wiki-preview-card__desc {
+    margin: 0.45rem 0 0;
+    font-size: 0.8125rem;
+    line-height: 1.55;
+    color: var(--text-strong);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .wiki-preview-card__meta {
+    margin-top: 0.6rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--color-base-300);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--text-faint);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wiki-preview-card__state {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .wiki-preview-card {
+      transition: none;
+    }
+  }
+</style>
+
+<script>
+  import {
+    extractPostSlugFromHref,
+    normalizeWikiSlug,
+  } from "@/utils/wikiLinks";
+
+  type PreviewPayload = {
+    slug: string;
+    title: string;
+    description: string;
+    pubDatetime: string;
+    readingTime?: {
+      words: number;
+      minutes: number;
+    };
+    stage?: string | null;
+    url: string;
+  };
+
+  type CacheEntry = { ok: true; data: PreviewPayload } | { ok: false };
+
+  const HOVER_DEBOUNCE_MS = 220;
+  const CLOSE_DELAY_MS = 150;
+  const MAX_CACHE_ENTRIES = 64;
+  const VIEWPORT_MARGIN = 12;
+  const ANCHOR_GAP = 10;
+
+  const previewCache = new Map<string, CacheEntry>();
+  let cleanupCurrent: (() => void) | undefined;
+
+  function setCache(key: string, entry: CacheEntry): void {
+    if (previewCache.has(key)) {
+      previewCache.delete(key);
+    } else if (previewCache.size >= MAX_CACHE_ENTRIES) {
+      const oldest = previewCache.keys().next().value;
+      if (oldest !== undefined) previewCache.delete(oldest);
+    }
+    previewCache.set(key, entry);
+  }
+
+  function resolveLinkSlug(anchor: HTMLAnchorElement): string | null {
+    const explicit = anchor.dataset.wikiLink;
+    if (explicit) {
+      return normalizeWikiSlug(explicit);
+    }
+    const rawHref = anchor.getAttribute("href") ?? "";
+    if (!rawHref || rawHref.startsWith("#")) {
+      return null;
+    }
+    return extractPostSlugFromHref(rawHref);
+  }
+
+  function formatDate(iso: string, locale: string): string {
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) return "";
+    return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en-GB", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    }).format(parsed);
+  }
+
+  function initLinkPreview(): void {
+    cleanupCurrent?.();
+    cleanupCurrent = undefined;
+
+    const article = document.getElementById("article");
+    const card = document.getElementById("wiki-link-preview");
+    if (!article || !card) return;
+
+    const endpoint = card.dataset.endpoint ?? "/api/public-link-preview";
+    const locale = card.dataset.locale ?? "zh";
+    const loadingText = card.dataset.loading ?? "";
+    const notFoundText = card.dataset.notFound ?? "";
+    const readingTimeTpl = card.dataset.readingTime ?? "";
+    const stageLabels: Record<string, string> = {
+      seedling: card.dataset.stageSeedling ?? "",
+      budding: card.dataset.stageBudding ?? "",
+      evergreen: card.dataset.stageEvergreen ?? "",
+    };
+
+    const currentPageSlug = extractPostSlugFromHref(location.pathname);
+    const supportsHover = window.matchMedia(
+      "(hover: hover) and (pointer: fine)"
+    ).matches;
+
+    let openTimer: number | undefined;
+    let closeTimer: number | undefined;
+    let activeAnchor: HTMLAnchorElement | null = null;
+    let activeSlug = "";
+    let activeController: AbortController | undefined;
+
+    const clearTimers = () => {
+      if (openTimer !== undefined) {
+        window.clearTimeout(openTimer);
+        openTimer = undefined;
+      }
+      if (closeTimer !== undefined) {
+        window.clearTimeout(closeTimer);
+        closeTimer = undefined;
+      }
+    };
+
+    const hideCard = () => {
+      clearTimers();
+      activeController?.abort();
+      activeController = undefined;
+      activeAnchor = null;
+      activeSlug = "";
+      card.hidden = true;
+      card.replaceChildren();
+    };
+
+    const scheduleClose = () => {
+      if (openTimer !== undefined) {
+        window.clearTimeout(openTimer);
+        openTimer = undefined;
+      }
+      if (closeTimer !== undefined) {
+        window.clearTimeout(closeTimer);
+      }
+      closeTimer = window.setTimeout(() => {
+        hideCard();
+      }, CLOSE_DELAY_MS);
+    };
+
+    const cancelClose = () => {
+      if (closeTimer !== undefined) {
+        window.clearTimeout(closeTimer);
+        closeTimer = undefined;
+      }
+    };
+
+    const positionCard = (anchor: HTMLAnchorElement) => {
+      const anchorRect = anchor.getBoundingClientRect();
+      // 先短暂展示在屏幕外测量实际高度，再按视口边界防溢出定位
+      card.style.visibility = "hidden";
+      card.hidden = false;
+
+      const cardRect = card.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+
+      let left = anchorRect.left;
+      if (left + cardRect.width > vw - VIEWPORT_MARGIN) {
+        left = vw - cardRect.width - VIEWPORT_MARGIN;
+      }
+      if (left < VIEWPORT_MARGIN) {
+        left = VIEWPORT_MARGIN;
+      }
+
+      const spaceBelow = vh - anchorRect.bottom - VIEWPORT_MARGIN;
+      const spaceAbove = anchorRect.top - VIEWPORT_MARGIN;
+      let top = anchorRect.bottom + ANCHOR_GAP;
+      if (
+        cardRect.height + ANCHOR_GAP > spaceBelow &&
+        spaceAbove > spaceBelow
+      ) {
+        top = anchorRect.top - cardRect.height - ANCHOR_GAP;
+      }
+      if (top < VIEWPORT_MARGIN) {
+        top = VIEWPORT_MARGIN;
+      } else if (top + cardRect.height > vh - VIEWPORT_MARGIN) {
+        top = Math.max(VIEWPORT_MARGIN, vh - cardRect.height - VIEWPORT_MARGIN);
+      }
+
+      card.style.left = `${Math.round(left)}px`;
+      card.style.top = `${Math.round(top)}px`;
+      card.style.visibility = "visible";
+    };
+
+    // 全程通过 createElement + textContent 渲染，零 innerHTML，彻底阻断 XSS
+    const renderStateMessage = (message: string, anchor: HTMLAnchorElement) => {
+      card.replaceChildren();
+      const p = document.createElement("p");
+      p.className = "wiki-preview-card__state";
+      p.textContent = message;
+      card.append(p);
+      positionCard(anchor);
+    };
+
+    const renderPayload = (data: PreviewPayload, anchor: HTMLAnchorElement) => {
+      card.replaceChildren();
+
+      const header = document.createElement("div");
+      header.className = "wiki-preview-card__header";
+
+      const title = document.createElement("p");
+      title.className = "wiki-preview-card__title";
+      title.textContent = data.title;
+      header.append(title);
+
+      if (data.stage && stageLabels[data.stage]) {
+        const badge = document.createElement("span");
+        badge.className = "wiki-preview-card__stage";
+        badge.textContent = stageLabels[data.stage];
+        header.append(badge);
+      }
+
+      card.append(header);
+
+      if (data.description) {
+        const desc = document.createElement("p");
+        desc.className = "wiki-preview-card__desc";
+        desc.textContent = data.description;
+        card.append(desc);
+      }
+
+      const dateStr = formatDate(data.pubDatetime, locale);
+      const minutes = data.readingTime?.minutes ?? 0;
+      const readingStr =
+        minutes > 0 && readingTimeTpl
+          ? readingTimeTpl.replace("{{minutes}}", String(minutes))
+          : "";
+
+      if (dateStr || readingStr) {
+        const meta = document.createElement("div");
+        meta.className = "wiki-preview-card__meta";
+        if (dateStr) {
+          const dateEl = document.createElement("span");
+          dateEl.textContent = dateStr;
+          meta.append(dateEl);
+        }
+        if (dateStr && readingStr) {
+          const sep = document.createElement("span");
+          sep.textContent = "·";
+          sep.setAttribute("aria-hidden", "true");
+          meta.append(sep);
+        }
+        if (readingStr) {
+          const readEl = document.createElement("span");
+          readEl.textContent = readingStr;
+          meta.append(readEl);
+        }
+        card.append(meta);
+      }
+
+      positionCard(anchor);
+    };
+
+    const showForAnchor = async (anchor: HTMLAnchorElement, slug: string) => {
+      activeAnchor = anchor;
+      activeSlug = slug;
+
+      const cacheKey = `${locale}:${slug}`;
+      const cached = previewCache.get(cacheKey);
+      if (cached) {
+        if (cached.ok) {
+          renderPayload(cached.data, anchor);
+        } else {
+          renderStateMessage(notFoundText, anchor);
+        }
+        return;
+      }
+
+      renderStateMessage(loadingText, anchor);
+
+      activeController?.abort();
+      activeController = new AbortController();
+
+      try {
+        const url = new URL(endpoint, location.origin);
+        url.searchParams.set("slug", slug);
+        url.searchParams.set("lang", locale);
+
+        const res = await fetch(url, {
+          signal: AbortSignal.any([
+            activeController.signal,
+            AbortSignal.timeout(8_000),
+          ]),
+        });
+
+        if (
+          activeAnchor !== anchor ||
+          activeSlug !== slug ||
+          !card.isConnected
+        ) {
+          return;
+        }
+
+        if (res.status === 404) {
+          setCache(cacheKey, { ok: false });
+          renderStateMessage(notFoundText, anchor);
+          return;
+        }
+        if (!res.ok) {
+          renderStateMessage(notFoundText, anchor);
+          return;
+        }
+
+        const data = (await res.json()) as PreviewPayload;
+        if (!data || typeof data.title !== "string") {
+          renderStateMessage(notFoundText, anchor);
+          return;
+        }
+
+        setCache(cacheKey, { ok: true, data });
+        if (activeAnchor === anchor && activeSlug === slug) {
+          renderPayload(data, anchor);
+        }
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+        if (activeAnchor === anchor && activeSlug === slug) {
+          renderStateMessage(notFoundText, anchor);
+        }
+      }
+    };
+
+    const findEligibleAnchor = (
+      target: EventTarget | null
+    ): {
+      anchor: HTMLAnchorElement;
+      slug: string;
+    } | null => {
+      if (!(target instanceof Element)) return null;
+      const anchor = target.closest<HTMLAnchorElement>(
+        "a[data-wiki-link], a[href]"
+      );
+      if (!anchor || !article.contains(anchor)) return null;
+      const slug = resolveLinkSlug(anchor);
+      if (!slug || slug === currentPageSlug) return null;
+      return { anchor, slug };
+    };
+
+    const triggerWithDebounce = (anchor: HTMLAnchorElement, slug: string) => {
+      cancelClose();
+      if (activeAnchor === anchor && !card.hidden) {
+        return;
+      }
+      if (openTimer !== undefined) {
+        window.clearTimeout(openTimer);
+      }
+      openTimer = window.setTimeout(() => {
+        void showForAnchor(anchor, slug);
+      }, HOVER_DEBOUNCE_MS);
+    };
+
+    const onMouseOver = (event: MouseEvent) => {
+      if (!supportsHover) return;
+      const match = findEligibleAnchor(event.target);
+      if (!match) return;
+      triggerWithDebounce(match.anchor, match.slug);
+    };
+
+    const onMouseOut = (event: MouseEvent) => {
+      if (!supportsHover) return;
+      const match = findEligibleAnchor(event.target);
+      if (!match) return;
+      const related = event.relatedTarget;
+      if (
+        related instanceof Node &&
+        (match.anchor.contains(related) || card.contains(related))
+      ) {
+        return;
+      }
+      scheduleClose();
+    };
+
+    const onFocusIn = (event: FocusEvent) => {
+      const match = findEligibleAnchor(event.target);
+      if (!match) return;
+      triggerWithDebounce(match.anchor, match.slug);
+    };
+
+    const onFocusOut = (event: FocusEvent) => {
+      const match = findEligibleAnchor(event.target);
+      if (!match) return;
+      const related = event.relatedTarget;
+      if (related instanceof Node && card.contains(related)) {
+        return;
+      }
+      scheduleClose();
+    };
+
+    const onCardMouseEnter = () => cancelClose();
+    const onCardMouseLeave = (event: MouseEvent) => {
+      const related = event.relatedTarget;
+      if (related instanceof Node && activeAnchor?.contains(related)) {
+        return;
+      }
+      scheduleClose();
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !card.hidden) {
+        hideCard();
+      }
+    };
+
+    const onScrollOrResize = () => {
+      if (!card.hidden) {
+        hideCard();
+      }
+    };
+
+    article.addEventListener("mouseover", onMouseOver);
+    article.addEventListener("mouseout", onMouseOut);
+    article.addEventListener("focusin", onFocusIn);
+    article.addEventListener("focusout", onFocusOut);
+    card.addEventListener("mouseenter", onCardMouseEnter);
+    card.addEventListener("mouseleave", onCardMouseLeave);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onScrollOrResize, { passive: true });
+    window.addEventListener("resize", onScrollOrResize, { passive: true });
+
+    cleanupCurrent = () => {
+      hideCard();
+      article.removeEventListener("mouseover", onMouseOver);
+      article.removeEventListener("mouseout", onMouseOut);
+      article.removeEventListener("focusin", onFocusIn);
+      article.removeEventListener("focusout", onFocusOut);
+      card.removeEventListener("mouseenter", onCardMouseEnter);
+      card.removeEventListener("mouseleave", onCardMouseLeave);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onScrollOrResize);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
+  }
+
+  document.addEventListener("astro:before-swap", () => {
+    cleanupCurrent?.();
+    cleanupCurrent = undefined;
+  });
+  document.addEventListener("astro:page-load", initLinkPreview);
+  initLinkPreview();
+</script>

@@ -25,10 +25,12 @@ import {
   updatePost,
   type AdminPostScope,
 } from "../../../db/repositories/posts.ts";
+import { syncPostLinks } from "../../../db/repositories/postLinks.ts";
 import { POST_STATUS, type PostRow } from "../../../db/schema.ts";
 import { API_ERROR } from "../../../lib/api-errors.ts";
 import { renderPostMarkdown } from "../../../lib/postMarkdown.ts";
 import { slugifyStr } from "../../../utils/slugify.ts";
+import { extractWikiLinks } from "../../../utils/wikiLinks.ts";
 
 import {
   resolveUserFromSession,
@@ -331,6 +333,12 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           };
         }
 
+        await syncPostLinks(
+          db,
+          post.id,
+          extractWikiLinks(post.body, post.slug)
+        );
+
         set.status = 201;
 
         return { post };
@@ -508,6 +516,14 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           return { error: "找不到该文章。", code: API_ERROR.notFound };
         }
 
+        if (changes.body !== undefined || changes.slug !== undefined) {
+          await syncPostLinks(
+            db,
+            post.id,
+            extractWikiLinks(post.body, post.slug)
+          );
+        }
+
         return { post };
       })
 
@@ -614,6 +630,12 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
           };
         }
 
+        await syncPostLinks(
+          db,
+          post.id,
+          extractWikiLinks(post.body, post.slug)
+        );
+
         return { post };
       })
 
@@ -681,6 +703,12 @@ export function postRoutes(resolveUser: ResolveUser = resolveUserFromSession) {
             code: API_ERROR.notFound,
           };
         }
+
+        await syncPostLinks(
+          db,
+          post.id,
+          extractWikiLinks(post.body, post.slug)
+        );
 
         return { post };
       })

@@ -19,6 +19,7 @@ import {
 import { transformerFileName } from "../utils/transformers/fileName.js";
 import { remarkAcg } from "../utils/markdown/remarkAcg.ts";
 import { remarkShaderEmbed } from "../utils/markdown/remarkShaderEmbed.ts";
+import { remarkWikiLinks } from "../utils/markdown/remarkWikiLinks.ts";
 
 type MarkdownNode = {
   type: string;
@@ -70,10 +71,17 @@ const sharedShikiConfig = {
 
 export const markdownConfig = {
   processor: unified({
-    // 顺序说明：remarkMath 先解析公式节点，remarkAcg 再处理防剧透/Ruby 并严格跳过公式与代码块，
+    // 顺序说明：remarkMath 先解析公式节点，remarkAcg 再处理防剧透/Ruby（把 [[!...!]] 转为安全节点），
+    // 随后 remarkWikiLinks 解析 [[slug]] 双链且与行内防剧透零冲突，
     // remarkShaderEmbed 拦截 glsl-live / glsl live 围栏输出语义占位容器（普通 glsl 放行给 Shiki），
     // 最后 remarkMermaid 把 mermaid 代码块转为 <pre class="mermaid">。
-    remarkPlugins: [remarkMath, remarkAcg, remarkShaderEmbed, remarkMermaid],
+    remarkPlugins: [
+      remarkMath,
+      remarkAcg,
+      remarkWikiLinks,
+      remarkShaderEmbed,
+      remarkMermaid,
+    ],
     rehypePlugins: [rehypeCallouts, rehypeKatex],
   }),
   shikiConfig: sharedShikiConfig,

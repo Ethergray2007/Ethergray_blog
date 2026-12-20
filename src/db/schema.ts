@@ -291,6 +291,31 @@ export const postMetricEvents = pgTable(
   ]
 );
 
+/**
+ * 文章双向链接边表（[[slug]] 与站内文章引用）
+ *
+ * 每条记录表示 source_post_id 的正文引用了目标文章 target_slug，
+ * 并缓存一段脱敏后的周边纯文本摘录，供目标文章文末渲染「反向引用」。
+ * 源文章彻底删除时通过外键级联清理；保存文章时由单条 PostgreSQL CTE 原子刷新。
+ */
+export const postLinks = pgTable(
+  "post_links",
+  {
+    sourcePostId: integer("source_post_id")
+      .notNull()
+      .references(() => posts.id, { onDelete: "cascade" }),
+    targetSlug: text("target_slug").notNull(),
+    contextSnippet: text("context_snippet").notNull().default(""),
+  },
+  table => [
+    primaryKey({
+      columns: [table.sourcePostId, table.targetSlug],
+      name: "post_links_pk",
+    }),
+    index("post_links_target_slug_idx").on(table.targetSlug),
+  ]
+);
+
 /** 从表定义推导出的行类型，供仓库函数使用 */
 export type PostRow = typeof posts.$inferSelect;
 export type NewPost = typeof posts.$inferInsert;
@@ -299,6 +324,8 @@ export type NewPostRevision = typeof postRevisions.$inferInsert;
 export type NoteRow = typeof notes.$inferSelect;
 export type NewNote = typeof notes.$inferInsert;
 export type PostMetricRow = typeof postMetrics.$inferSelect;
+export type PostLinkRow = typeof postLinks.$inferSelect;
+export type NewPostLink = typeof postLinks.$inferInsert;
 
 /** 文章状态的可选值 */
 export const POST_STATUS = {

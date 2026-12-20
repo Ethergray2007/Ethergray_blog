@@ -113,7 +113,10 @@ try {
           {renderedNotes.map(({ note, html }) => {
             const mood = resolveNoteMood(note.mood, t.garden);
             return (
-              <li class="relative pb-10 pl-6 last:pb-0">
+              <li
+                id={`note-${note.id}`}
+                class="relative scroll-mt-24 pb-10 pl-6 last:pb-0"
+              >
                 <span
                   class="bg-base-100 border-primary/60 absolute -left-[5px] mt-1.5 size-[10px] rounded-full border-2"
                   aria-hidden="true"

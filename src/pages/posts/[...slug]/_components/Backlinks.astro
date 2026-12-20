@@ -1,0 +1,100 @@
+---
+/**
+ * 反向引用卡片区块（Backlinks）
+ * ============================================================
+ * 自包含模块：接收由 src/lib/publicPosts.ts 的 listPublicBacklinks() 查出的
+ * 公开反向引用列表，在文章文末展示引用来源与脱敏上下文摘录；无反向引用时不渲染任何 DOM。
+ *
+ * 想删掉这个功能？
+ *   1. 删掉本文件
+ *   2. 删掉文章页里的 import 与 <Backlinks /> 两行
+ *   3. 删掉 src/db/repositories/postLinks.ts 与 src/utils/wikiLinks.ts
+ * ============================================================
+ */
+import type { PublicBacklink } from "@/lib/publicPosts";
+import { getPostUrl } from "@/utils/getPostPaths";
+import { tplStr, useTranslations } from "@/i18n";
+import config from "@/config";
+
+type Props = {
+  backlinks: PublicBacklink[];
+};
+
+const { backlinks } = Astro.props;
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+
+function formatShortDate(date: Date): string {
+  return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en-GB", {
+    timeZone: config.site.timezone,
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }).format(date);
+}
+---
+
+{
+  backlinks.length > 0 && (
+    <section aria-labelledby="backlinks-heading" class="my-8">
+      <div class="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2
+            id="backlinks-heading"
+            class="text-base-content text-base font-bold tracking-tight sm:text-lg"
+          >
+            {t.wikiLinks.backlinksTitle}
+          </h2>
+          <p class="text-base-content-muted mt-0.5 text-xs sm:text-sm">
+            {t.wikiLinks.backlinksDesc}
+          </p>
+        </div>
+
+        <span class="badge badge-ghost badge-sm font-mono tabular-nums">
+          {tplStr(t.wikiLinks.backlinksCount, { n: backlinks.length })}
+        </span>
+      </div>
+
+      <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {backlinks.map(item => {
+          const excerpt = item.contextSnippet || item.description;
+          return (
+            <li>
+              <a
+                href={getPostUrl(item.slug, locale)}
+                class="group border-base-300 bg-base-100 hover:border-primary/60 hover:bg-base-200/60 rounded-box flex h-full flex-col justify-between gap-3 border p-4 transition-colors motion-reduce:transition-none sm:p-5"
+              >
+                <div class="space-y-2.5">
+                  <div class="flex items-start justify-between gap-2">
+                    <h3 class="text-base-content group-hover:text-primary line-clamp-2 text-base leading-snug font-semibold transition-colors motion-reduce:transition-none">
+                      {item.title}
+                    </h3>
+                    <span
+                      class="text-base-content-faint group-hover:text-primary mt-0.5 shrink-0 font-mono text-xs transition-colors"
+                      aria-hidden="true"
+                    >
+                      ↗
+                    </span>
+                  </div>
+
+                  {excerpt && (
+                    <p class="border-primary/35 text-base-content-muted line-clamp-3 border-s-2 ps-3 text-sm leading-6">
+                      {excerpt}
+                    </p>
+                  )}
+                </div>
+
+                <time
+                  datetime={item.pubDatetime.toISOString()}
+                  class="text-base-content-faint font-mono text-xs tabular-nums"
+                >
+                  {formatShortDate(item.pubDatetime)}
+                </time>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  )
+}

@@ -73,6 +73,7 @@ try {
     assert.ok(tableNames.has("notes"), "缺少 notes 表");
     assert.ok(tableNames.has("post_metrics"), "缺少 post_metrics 表");
     assert.ok(tableNames.has("post_metric_events"), "缺少 post_metric_events 表");
+    assert.ok(tableNames.has("post_links"), "缺少 post_links 表");
 
     const constraints = await client.query<{ conname: string }>(
       "SELECT conname FROM pg_constraint WHERE conrelid = 'posts'::regclass"
