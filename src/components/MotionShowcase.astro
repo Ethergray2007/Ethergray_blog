@@ -236,10 +236,16 @@ const demoLabelsJson = JSON.stringify({
   }
 
   function initMotionShowcase() {
-    window.__motionShowcaseCleanup?.();
-
     const section = document.querySelector<HTMLElement>("#motion");
-    if (!section) return;
+    if (!section) {
+      window.__motionShowcaseCleanup?.();
+      return;
+    }
+    // 同一 DOM 节点已初始化时跳过重复绑定（避免首屏裸调用与初始 astro:page-load 互相销毁）
+    if (section.dataset.motionShowcaseInit === "true") return;
+
+    window.__motionShowcaseCleanup?.();
+    section.dataset.motionShowcaseInit = "true";
 
     const playLabel = section.dataset.playLabel ?? "Play";
     const pauseLabel = section.dataset.pauseLabel ?? "Pause";
@@ -261,6 +267,7 @@ const demoLabelsJson = JSON.stringify({
 
     let disposed = false;
     let labCleanup: LabDemoCleanup | null = null;
+    const listenerCleanups: Array<() => void> = [];
 
     // 左窗：点击后按需懒加载 toonShadingDemo
     const labStage = section.querySelector<HTMLElement>(
@@ -269,6 +276,7 @@ const demoLabelsJson = JSON.stringify({
     const activateBtn = section.querySelector<HTMLButtonElement>(
       "[data-showcase-lab-activate]"
     );
+    const activateInitialLabel = activateBtn?.textContent ?? "";
 
     const onActivateLab = async () => {
       if (!labStage || labStage.dataset.demoState !== "idle") return;
@@ -292,11 +300,14 @@ const demoLabelsJson = JSON.stringify({
       }
     };
 
-    if (activateBtn && !activateBtn.dataset.bound) {
-      activateBtn.dataset.bound = "true";
-      activateBtn.addEventListener("click", () => {
+    if (activateBtn) {
+      const handleActivateClick = () => {
         void onActivateLab();
-      });
+      };
+      activateBtn.addEventListener("click", handleActivateClick);
+      listenerCleanups.push(() =>
+        activateBtn.removeEventListener("click", handleActivateClick)
+      );
     }
 
     // 右窗：视频 IntersectionObserver + 纯净阅读模式 / 减弱动效严格暂停
@@ -341,18 +352,19 @@ const demoLabelsJson = JSON.stringify({
     }
 
     for (const video of videos) {
-      if (video.dataset.motionBound !== "true") {
-        video.dataset.motionBound = "true";
-        video.addEventListener("play", () => syncButton(video));
-        video.addEventListener("pause", () => syncButton(video));
-      }
+      const handlePlayPause = () => syncButton(video);
+      video.addEventListener("play", handlePlayPause);
+      video.addEventListener("pause", handlePlayPause);
+      listenerCleanups.push(() => {
+        video.removeEventListener("play", handlePlayPause);
+        video.removeEventListener("pause", handlePlayPause);
+      });
 
       const btn = section.querySelector<HTMLButtonElement>(
         `[data-motion-toggle="${video.id}"]`
       );
-      if (btn && !btn.dataset.bound) {
-        btn.dataset.bound = "true";
-        btn.addEventListener("click", () => {
+      if (btn) {
+        const handleToggleClick = () => {
           if (video.paused) {
             manualPaused.delete(video);
             void video.play().catch(() => undefined);
@@ -360,7 +372,11 @@ const demoLabelsJson = JSON.stringify({
             manualPaused.add(video);
             video.pause();
           }
-        });
+        };
+        btn.addEventListener("click", handleToggleClick);
+        listenerCleanups.push(() =>
+          btn.removeEventListener("click", handleToggleClick)
+        );
       }
       syncButton(video);
     }
@@ -399,11 +415,24 @@ const demoLabelsJson = JSON.stringify({
     const cleanup = () => {
       if (disposed) return;
       disposed = true;
+      delete section.dataset.motionShowcaseInit;
+      document.removeEventListener("astro:before-swap", cleanup);
       observer?.disconnect();
       observer = null;
       window.removeEventListener(CALM_MODE_EVENT_NAME, handleCalmModeChange);
+      for (const off of listenerCleanups) {
+        off();
+      }
+      listenerCleanups.length = 0;
       labCleanup?.();
       labCleanup = null;
+      if (labStage?.isConnected && labStage.dataset.demoState === "loading") {
+        labStage.dataset.demoState = "idle";
+        if (activateBtn?.isConnected) {
+          activateBtn.disabled = false;
+          activateBtn.textContent = activateInitialLabel;
+        }
+      }
     };
 
     window.__motionShowcaseCleanup = cleanup;

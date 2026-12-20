@@ -323,6 +323,92 @@ export function renderShaderEmbedHtml(payload: ShaderEmbedPayload): string {
 }
 
 /**
+ * 剥离 GLSL 中的单行与多行注释（GLSL 无字符串字面量，正则剥离精确可靠）。
+ * 仅用于存在性检测，避免 `// @uniform float u_speed` 等注释被误判为已声明的 GLSL 语句。
+ */
+export function stripGlslComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+}
+
+/**
+ * 把用户编写的 GLSL 片段着色器包装为合法 WebGL2 (#version 300 es) 源码，
+ * 同时返回前置注入行数以便将编译报错行号精准映射回编辑区。
+ */
+export function buildFragmentSource(
+  userSource: string,
+  uniforms: readonly ShaderUniformSpec[]
+): { source: string; preambleLines: number } {
+  const normalized = userSource.replace(/\r\n?/g, "\n");
+  const codeOnly = stripGlslComments(normalized);
+  const versionLineRe = /^[ \t]*#version\s+300\s+es\b[^\n]*/m;
+
+  if (versionLineRe.test(codeOnly)) {
+    // WebGL2 要求 #version 300 es 位于首行；若前面有 // @title 注释则把 #version 提到最前，
+    // 原位留空注释保持后续行号仅偏移 +1。
+    const stripped = normalized.replace(
+      versionLineRe,
+      "// (version hoisted to line 1)"
+    );
+    return {
+      source: `#version 300 es\n${stripped}`,
+      preambleLines: 1,
+    };
+  }
+
+  const preamble: string[] = ["#version 300 es", "precision highp float;"];
+
+  const builtins: Array<{ type: string; name: string }> = [
+    { type: "float", name: "u_time" },
+    { type: "vec2", name: "u_resolution" },
+    { type: "vec2", name: "u_mouse" },
+    { type: "float", name: "u_theme" },
+  ];
+
+  const hasUniformDecl = (name: string): boolean =>
+    new RegExp(
+      `\\buniform\\s+(?:(?:highp|mediump|lowp)\\s+)?\\w+\\s+(?:\\w+\\s*,\\s*)*${name}\\b`
+    ).test(codeOnly);
+
+  for (const builtin of builtins) {
+    if (!hasUniformDecl(builtin.name)) {
+      preamble.push(`uniform ${builtin.type} ${builtin.name};`);
+    }
+  }
+
+  for (const uniform of uniforms) {
+    if (!hasUniformDecl(uniform.name)) {
+      preamble.push(`uniform ${uniform.type} ${uniform.name};`);
+    }
+  }
+
+  const hasOutVec4 = /\bout\s+(?:highp\s+|mediump\s+|lowp\s+)?vec4\b/.test(
+    codeOnly
+  );
+  const usesGlFragColor = /\bgl_FragColor\b/.test(codeOnly);
+  const hasMain = /\bvoid\s+main\s*\(/.test(codeOnly);
+  const hasMainImage = /\bvoid\s+mainImage\s*\(/.test(codeOnly);
+
+  let epilogue = "";
+  if (!hasOutVec4) {
+    if (usesGlFragColor) {
+      preamble.push("out vec4 _ether_frag_color;");
+      preamble.push("#define gl_FragColor _ether_frag_color");
+    } else if (hasMainImage && !hasMain) {
+      preamble.push("out vec4 _ether_frag_color;");
+      epilogue =
+        "\nvoid main() { mainImage(_ether_frag_color, gl_FragCoord.xy); }\n";
+    } else {
+      preamble.push("out vec4 fragColor;");
+    }
+  }
+
+  return {
+    source: `${preamble.join("\n")}\n${normalized}${epilogue}`,
+    preambleLines: preamble.length,
+  };
+}
+
+/**
  * Remark 插件入口：仅注册到文章管线（markdownConfig），放在 remarkMermaid 附近、Shiki 之前。
  */
 export function remarkShaderEmbed() {

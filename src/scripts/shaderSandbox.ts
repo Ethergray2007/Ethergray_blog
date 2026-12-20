@@ -17,6 +17,7 @@
 
 import { CALM_MODE_EVENT_NAME } from "../utils/commandPalette";
 import {
+  buildFragmentSource,
   hexToNormalizedRgb,
   parseShaderSource,
   SHADER_DEFAULT_HEIGHT,
@@ -206,80 +207,6 @@ function clampHeight(height: number): number {
     SHADER_MAX_HEIGHT,
     Math.max(SHADER_MIN_HEIGHT, Math.round(height))
   );
-}
-
-/**
- * 把用户编写的 GLSL 片段着色器包装为合法 WebGL2 (#version 300 es) 源码，
- * 同时返回前置注入行数以便将编译报错行号精准映射回编辑区。
- */
-function buildFragmentSource(
-  userSource: string,
-  uniforms: readonly ShaderUniformSpec[]
-): { source: string; preambleLines: number } {
-  const normalized = userSource.replace(/\r\n?/g, "\n");
-  const versionLineRe = /^[ \t]*#version\s+300\s+es\b[^\n]*/m;
-
-  if (versionLineRe.test(normalized)) {
-    // WebGL2 要求 #version 300 es 位于首行；若前面有 // @title 注释则把 #version 提到最前，
-    // 原位留空注释保持后续行号仅偏移 +1。
-    const stripped = normalized.replace(
-      versionLineRe,
-      "// (version hoisted to line 1)"
-    );
-    return {
-      source: `#version 300 es\n${stripped}`,
-      preambleLines: 1,
-    };
-  }
-
-  const preamble: string[] = ["#version 300 es", "precision highp float;"];
-
-  const builtins: Array<{ type: string; name: string }> = [
-    { type: "float", name: "u_time" },
-    { type: "vec2", name: "u_resolution" },
-    { type: "vec2", name: "u_mouse" },
-    { type: "float", name: "u_theme" },
-  ];
-
-  for (const builtin of builtins) {
-    const declRe = new RegExp(`\\buniform\\s+\\w+\\s+${builtin.name}\\b`);
-    if (!declRe.test(normalized)) {
-      preamble.push(`uniform ${builtin.type} ${builtin.name};`);
-    }
-  }
-
-  for (const uniform of uniforms) {
-    const declRe = new RegExp(`\\buniform\\s+\\w+\\s+${uniform.name}\\b`);
-    if (!declRe.test(normalized)) {
-      preamble.push(`uniform ${uniform.type} ${uniform.name};`);
-    }
-  }
-
-  const hasOutVec4 = /\bout\s+(?:highp\s+|mediump\s+|lowp\s+)?vec4\b/.test(
-    normalized
-  );
-  const usesGlFragColor = /\bgl_FragColor\b/.test(normalized);
-  const hasMain = /\bvoid\s+main\s*\(/.test(normalized);
-  const hasMainImage = /\bvoid\s+mainImage\s*\(/.test(normalized);
-
-  let epilogue = "";
-  if (!hasOutVec4) {
-    if (usesGlFragColor) {
-      preamble.push("out vec4 _ether_frag_color;");
-      preamble.push("#define gl_FragColor _ether_frag_color");
-    } else if (hasMainImage && !hasMain) {
-      preamble.push("out vec4 _ether_frag_color;");
-      epilogue =
-        "\nvoid main() { mainImage(_ether_frag_color, gl_FragCoord.xy); }\n";
-    } else {
-      preamble.push("out vec4 fragColor;");
-    }
-  }
-
-  return {
-    source: `${preamble.join("\n")}\n${normalized}${epilogue}`,
-    preambleLines: preamble.length,
-  };
 }
 
 function remapCompileLog(rawLog: string, preambleLines: number): string {

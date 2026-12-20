@@ -20,6 +20,7 @@ import {
   renderPostMarkdown,
 } from "../../src/lib/postMarkdown.ts";
 import {
+  buildFragmentSource,
   hexToNormalizedRgb,
   isLiveGlslFence,
   normalizeHexColor,
@@ -28,6 +29,7 @@ import {
   SHADER_MAX_HEIGHT,
   SHADER_MIN_HEIGHT,
   SHADER_TITLE_MAX_LENGTH,
+  stripGlslComments,
 } from "../../src/utils/markdown/remarkShaderEmbed.ts";
 
 let passed = 0;
@@ -305,5 +307,64 @@ await check("renderNoteMarkdown 保持说说轻量，不转换 glsl-live 围栏"
   assert.ok(!html.includes("ether-shader-embed"));
   assert.match(html, /<pre class="astro-code/);
 });
+
+await check(
+  "buildFragmentSource 剥离注释后再检测 uniform/out，// @uniform 不会跳过自动注入",
+  () => {
+    const source = [
+      "// @title 极光波纹",
+      "// @uniform float u_speed 1.2 [0.0, 3.0] 波动速度",
+      "// @uniform vec3 u_accent #f06292 主题光色",
+      "/* 注释里的伪声明不应被误判：",
+      " * uniform float u_time;",
+      " * out vec4 fakeOut;",
+      " * gl_FragColor = vec4(0.0);",
+      " */",
+      "void main() {",
+      "  vec2 uv = gl_FragCoord.xy / u_resolution;",
+      "  fragColor = vec4(u_accent * (0.5 + 0.5 * sin(u_time * u_speed + uv.x)), 1.0);",
+      "}",
+    ].join("\n");
+
+    const parsed = parseShaderSource(source);
+    const built = buildFragmentSource(parsed.source, parsed.uniforms);
+
+    assert.ok(!stripGlslComments(source).includes("@uniform"));
+    assert.ok(
+      built.source.includes("uniform float u_speed;"),
+      "// @uniform float u_speed 注释不得阻止自动注入 uniform 声明"
+    );
+    assert.ok(
+      built.source.includes("uniform vec3 u_accent;"),
+      "// @uniform vec3 u_accent 注释不得阻止自动注入 uniform 声明"
+    );
+    assert.ok(built.source.includes("uniform float u_time;"));
+    assert.ok(built.source.includes("out vec4 fragColor;"));
+    assert.ok(!built.source.includes("#define gl_FragColor"));
+
+    // 用户显式声明带精度修饰符的 uniform 时不应重复注入
+    const manualSource = [
+      "// @uniform float u_speed 1.0 [0.0, 2.0] 速度",
+      "uniform highp float u_speed;",
+      "out lowp vec4 myOut;",
+      "void main() { myOut = vec4(u_speed); }",
+    ].join("\n");
+    const manualBuilt = buildFragmentSource(
+      manualSource,
+      parseShaderSource(manualSource).uniforms
+    );
+    assert.equal(
+      (
+        stripGlslComments(manualBuilt.source).match(
+          /\buniform\s+(?:highp\s+)?float\s+u_speed\b/g
+        ) ?? []
+      ).length,
+      1,
+      "用户已显式声明 uniform 时不应重复注入"
+    );
+    assert.ok(!manualBuilt.source.includes("uniform float u_speed;"));
+    assert.ok(!manualBuilt.source.includes("out vec4 fragColor;"));
+  }
+);
 
 console.log(`\n🎉 GLSL 沙盒测试：${passed} 项通过。`);

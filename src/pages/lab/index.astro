@@ -234,10 +234,16 @@ const demoLabelsJson = JSON.stringify({
   };
 
   function initLabGallery(): void {
-    window.__labGalleryCleanup?.();
-
     const grid = document.querySelector<HTMLElement>("[data-lab-grid]");
-    if (!grid) return;
+    if (!grid) {
+      window.__labGalleryCleanup?.();
+      return;
+    }
+    // 同一 DOM 节点已初始化时跳过重复执行（避免首屏加载后初始 astro:page-load 自我销毁）
+    if (grid.dataset.labGalleryInit === "true") return;
+
+    window.__labGalleryCleanup?.();
+    grid.dataset.labGalleryInit = "true";
 
     let labels: Record<string, string> = {};
     try {
@@ -341,12 +347,20 @@ const demoLabelsJson = JSON.stringify({
     const cleanupAll = () => {
       if (disposed) return;
       disposed = true;
+      delete grid.dataset.labGalleryInit;
+      document.removeEventListener("astro:before-swap", cleanupAll);
       observer?.disconnect();
       observer = null;
       for (const cleanup of cleanups.values()) {
         cleanup();
       }
       cleanups.clear();
+      // 复位仍连接在 DOM 上的 stage 状态，避免二次初始化因 loading/mounted 直接跳过
+      for (const stage of stages) {
+        if (stage.isConnected) {
+          stage.dataset.demoState = "idle";
+        }
+      }
       for (const { btn, fn } of filterHandlers) {
         btn.removeEventListener("click", fn);
       }
