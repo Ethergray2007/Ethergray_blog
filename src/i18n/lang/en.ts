@@ -542,4 +542,69 @@ export default {
     pausedForMotion:
       "Paused for reduced motion or calm reading mode (frame 0 rendered).",
   },
+
+  lab: {
+    navLab: "Lab",
+    navNotes: "Notes",
+    navAbout: "About",
+    navRss: "RSS",
+
+    pageTitle: "Interactive Lab",
+    pageDesc:
+      "Framework-free Canvas 2D graphics experiments and /x/ weekend drafts — tweak parameters to feel rendering math live.",
+    filterAll: "All",
+    filterExperiment: "Experiments",
+    filterDraft: "/x/ Drafts",
+    kindExperiment: "Experiment",
+    kindDraft: "/x/ Draft",
+    loadingDemo: "Loading interactive canvas on view…",
+    loadFailed: "Failed to load demo canvas. Please refresh.",
+    relatedProject: "Project: {{name}}",
+    viewProject: "Project archive",
+
+    ctrlGridRes: "Pixel grid",
+    ctrlBarycentric: "Barycentric",
+    ctrlShowGrid: "Grid lines",
+    ctrlWireframe: "Wireframe",
+    ctrlReset: "Reset",
+    ctrlCoveredPixels: "Covered px",
+    ctrlBlinnPhong: "Blinn-Phong",
+    ctrlToon: "Cel / Toon",
+    ctrlShininess: "Shininess",
+    ctrlBands: "Cel bands",
+    ctrlOutline: "Outline",
+    ctrlSplit: "Split",
+    ctrlSmoothK: "Smooth union k",
+    ctrlCopyGlsl: "Copy GLSL",
+    ctrlGlslCopied: "Copied GLSL palette snippet",
+    ctrlGlslCopyFailed: "Copy failed. Please copy manually.",
+
+    projectsViewDetail: "View archive",
+    projectsDemoCount: "{{n}} interactive lab(s)",
+    projectsBackToList: "All projects",
+    projectsLabsTitle: "Interactive Lab Demos",
+    projectsLabsDesc:
+      "Explore the graphics mechanics behind this project live in your browser.",
+    projectsOpenLab: "Open demo",
+    projectsTimelineTitle: "Project Evolution Timeline",
+    projectsTimelineDesc:
+      "Automatically aggregated posts and notes matching this project's tags.",
+    projectsTimelineStats: "{{posts}} posts · {{notes}} notes",
+    projectsTimelinePostBadge: "Post",
+    projectsTimelineNoteBadge: "Note",
+    projectsTimelineViewNotes: "View in notes",
+
+    showcaseTitle: "Live Lab × Motion",
+    showcaseDesc:
+      "A live graphics micro-lab on the left, paired with a favorite animated clip on the right.",
+    showcaseLabBadge: "Live Lab",
+    showcaseLabTitle: "Blinn-Phong × Cel Shading",
+    showcaseLabHint:
+      "Activate live interaction: drag light direction & split line to compare shading.",
+    showcaseActivate: "Launch interactive demo",
+    showcaseActivating: "Loading canvas…",
+    showcaseEnterLab: "Explore /lab",
+    showcaseClipBadge: "Favorite Scene",
+    showcaseClipCaption: "A brief breather · muted loop",
+  },
 } satisfies UIStrings;

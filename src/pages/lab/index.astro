@@ -1,0 +1,361 @@
+---
+/**
+ * 交互实验室画廊  /lab
+ * ============================================================
+ * 自包含页面：依赖 src/utils/labDemos.ts 与按需懒加载的
+ * src/scripts/lab-demos/{rasterizerDemo,toonShadingDemo,sdfPaletteDemo}.ts。
+ *
+ * 想删掉这个页面？
+ *   1. 删掉本文件与 src/scripts/lab-demos/ 目录
+ *   2. 删掉 src/utils/labDemos.ts
+ *   3. 移除 Header.astro 与 Breadcrumb.astro 里的 lab 入口
+ *   4. 删掉 i18n 里的 lab 命名空间与 practice/tests/lab.ts
+ * ============================================================
+ */
+import { getCollection } from "astro:content";
+import { getRelativeLocaleUrl } from "astro:i18n";
+
+import IconArrowRight from "@/assets/icons/IconArrowRight.svg";
+import Breadcrumb from "@/components/Breadcrumb.astro";
+import Footer from "@/components/Footer.astro";
+import Header from "@/components/Header.astro";
+import Main from "@/components/Main.astro";
+import Layout from "@/layouts/Layout.astro";
+import config from "@/config";
+import { tplStr, useTranslations } from "@/i18n";
+import { LAB_DEMOS, type LabDemoKind } from "@/utils/labDemos";
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+
+const projectEntries = await getCollection("projects");
+const projectTitleBySlug = new Map(
+  projectEntries.map(entry => [entry.id, entry.data.title])
+);
+
+const totalCount = LAB_DEMOS.length;
+const experimentCount = LAB_DEMOS.filter(d => d.kind === "experiment").length;
+const draftCount = LAB_DEMOS.filter(d => d.kind === "draft").length;
+
+const filterPills: Array<{
+  value: "all" | LabDemoKind;
+  label: string;
+  count: number;
+}> = [
+  { value: "all", label: t.lab.filterAll, count: totalCount },
+  {
+    value: "experiment",
+    label: t.lab.filterExperiment,
+    count: experimentCount,
+  },
+  { value: "draft", label: t.lab.filterDraft, count: draftCount },
+];
+
+/** 透传给按需加载的 Canvas 2D Demo 脚本的本地化标签 */
+const demoLabelsJson = JSON.stringify({
+  gridRes: t.lab.ctrlGridRes,
+  barycentric: t.lab.ctrlBarycentric,
+  showGrid: t.lab.ctrlShowGrid,
+  wireframe: t.lab.ctrlWireframe,
+  reset: t.lab.ctrlReset,
+  coveredPixels: t.lab.ctrlCoveredPixels,
+  blinnPhong: t.lab.ctrlBlinnPhong,
+  toonShading: t.lab.ctrlToon,
+  shininess: t.lab.ctrlShininess,
+  bands: t.lab.ctrlBands,
+  outline: t.lab.ctrlOutline,
+  split: t.lab.ctrlSplit,
+  smoothK: t.lab.ctrlSmoothK,
+  copyGlsl: t.lab.ctrlCopyGlsl,
+  glslCopied: t.lab.ctrlGlslCopied,
+  glslCopyFailed: t.lab.ctrlGlslCopyFailed,
+});
+---
+
+<Layout
+  title={`${t.lab.pageTitle} | ${config.site.title}`}
+  description={t.lab.pageDesc}
+>
+  <Header />
+  <Breadcrumb />
+
+  <Main pageTitle={t.lab.pageTitle} pageDesc={t.lab.pageDesc}>
+    {/* 顶部「全部 / 交互实验 / /x/ 草稿舱」筛选胶囊 */}
+    <div
+      class="mb-8 flex flex-wrap items-center gap-2"
+      role="group"
+      aria-label={t.lab.pageTitle}
+      data-lab-filters
+    >
+      {
+        filterPills.map((pill, idx) => (
+          <button
+            type="button"
+            data-lab-filter={pill.value}
+            aria-pressed={idx === 0 ? "true" : "false"}
+            class:list={[
+              "btn btn-sm rounded-full",
+              idx === 0 ? "btn-primary" : "btn-outline border-base-300",
+            ]}
+          >
+            <span>{pill.label}</span>
+            <span class="font-mono text-xs tabular-nums opacity-80">
+              ({pill.count})
+            </span>
+          </button>
+        ))
+      }
+    </div>
+
+    {/* Bento 交互实验卡片网格 */}
+    <div
+      class="grid grid-cols-1 gap-6 lg:grid-cols-12"
+      data-lab-grid
+      data-demo-labels={demoLabelsJson}
+      data-load-failed={t.lab.loadFailed}
+    >
+      {
+        LAB_DEMOS.map(demo => {
+          const projectTitle = projectTitleBySlug.get(demo.projectSlug);
+          const projectHref = getRelativeLocaleUrl(
+            locale,
+            `projects/${demo.projectSlug}`
+          );
+          const isDraft = demo.kind === "draft";
+
+          return (
+            <article
+              id={`demo-${demo.id}`}
+              data-lab-card
+              data-lab-kind={demo.kind}
+              class:list={[
+                "border-base-300 bg-base-100 rounded-box flex flex-col border p-5 transition-colors sm:p-6",
+                demo.wide ? "lg:col-span-12" : "lg:col-span-6",
+              ]}
+            >
+              <header class="mb-4 flex flex-col gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    class:list={[
+                      "badge badge-sm font-mono",
+                      isDraft
+                        ? "badge-secondary badge-outline"
+                        : "badge-primary badge-outline",
+                    ]}
+                  >
+                    {isDraft ? t.lab.kindDraft : t.lab.kindExperiment}
+                  </span>
+
+                  {projectTitle && (
+                    <a
+                      href={projectHref}
+                      class="text-base-content-muted hover:text-primary inline-flex items-center gap-1 text-xs font-medium transition-colors"
+                    >
+                      <span>
+                        {tplStr(t.lab.relatedProject, { name: projectTitle })}
+                      </span>
+                      <IconArrowRight
+                        class="size-3.5 shrink-0 rtl:-rotate-180"
+                        aria-hidden="true"
+                      />
+                    </a>
+                  )}
+                </div>
+
+                <h2 class="subsection-heading tracking-tight">{demo.title}</h2>
+                <p class="text-base-content-strong text-sm leading-6">
+                  {demo.summary}
+                </p>
+              </header>
+
+              {/* 交互画布宿主：进入视口后通过 IntersectionObserver 动态 import() 挂载 */}
+              <div
+                class="min-h-[260px] flex-1"
+                data-lab-stage={demo.id}
+                data-demo-state="idle"
+              >
+                <div class="border-base-300 bg-base-200/60 text-base-content-faint flex aspect-[16/10] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 text-center text-xs">
+                  <span class="font-mono">{demo.hint}</span>
+                  <span>{t.lab.loadingDemo}</span>
+                </div>
+              </div>
+
+              <footer class="border-base-300 mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3.5">
+                <div class="flex flex-wrap gap-1.5">
+                  {demo.tags.map(tag => (
+                    <span class="badge badge-ghost badge-xs">{tag}</span>
+                  ))}
+                </div>
+
+                {projectTitle && (
+                  <a
+                    href={projectHref}
+                    class="link link-hover text-primary inline-flex items-center gap-1 text-xs font-semibold"
+                  >
+                    <span>{t.lab.viewProject}</span>
+                    <IconArrowRight
+                      class="size-3.5 shrink-0 rtl:-rotate-180"
+                      aria-hidden="true"
+                    />
+                  </a>
+                )}
+              </footer>
+            </article>
+          );
+        })
+      }
+    </div>
+  </Main>
+
+  <Footer />
+</Layout>
+
+<script>
+  import type {
+    LabDemoCleanup,
+    LabDemoId,
+    LabDemoModule,
+  } from "@/utils/labDemos";
+
+  declare global {
+    interface Window {
+      __labGalleryCleanup?: () => void;
+    }
+  }
+
+  /**
+   * 显式静态路径映射，让 Vite 拆出 3 个独立的按需 chunk，
+   * 只有卡片进入视口（IntersectionObserver）时才会加载对应实验代码。
+   */
+  const DEMO_LOADERS: Record<LabDemoId, () => Promise<LabDemoModule>> = {
+    rasterizer: () => import("@/scripts/lab-demos/rasterizerDemo"),
+    "toon-shading": () => import("@/scripts/lab-demos/toonShadingDemo"),
+    "sdf-palette": () => import("@/scripts/lab-demos/sdfPaletteDemo"),
+  };
+
+  function initLabGallery(): void {
+    window.__labGalleryCleanup?.();
+
+    const grid = document.querySelector<HTMLElement>("[data-lab-grid]");
+    if (!grid) return;
+
+    let labels: Record<string, string> = {};
+    try {
+      labels = JSON.parse(grid.dataset.demoLabels ?? "{}") as Record<
+        string,
+        string
+      >;
+    } catch {
+      labels = {};
+    }
+    const loadFailedMsg = grid.dataset.loadFailed ?? "Failed to load demo.";
+
+    let disposed = false;
+    const cleanups = new Map<HTMLElement, LabDemoCleanup>();
+
+    async function mountStage(stage: HTMLElement): Promise<void> {
+      if (disposed || stage.dataset.demoState !== "idle") return;
+      const demoId = stage.dataset.labStage as LabDemoId | undefined;
+      if (!demoId || !(demoId in DEMO_LOADERS)) return;
+
+      stage.dataset.demoState = "loading";
+      try {
+        const mod = await DEMO_LOADERS[demoId]();
+        if (disposed || !stage.isConnected) return;
+        const cleanup = mod.mount(stage, { labels });
+        cleanups.set(stage, cleanup);
+        stage.dataset.demoState = "mounted";
+      } catch {
+        if (disposed) return;
+        stage.dataset.demoState = "error";
+        stage.textContent = loadFailedMsg;
+      }
+    }
+
+    const stages = Array.from(
+      grid.querySelectorAll<HTMLElement>("[data-lab-stage]")
+    );
+
+    let observer: IntersectionObserver | null = null;
+    if ("IntersectionObserver" in window) {
+      observer = new IntersectionObserver(
+        entries => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const stage = entry.target as HTMLElement;
+            observer?.unobserve(stage);
+            void mountStage(stage);
+          }
+        },
+        { rootMargin: "180px 0px" }
+      );
+      for (const stage of stages) {
+        observer.observe(stage);
+      }
+    } else {
+      for (const stage of stages) {
+        void mountStage(stage);
+      }
+    }
+
+    // 顶部筛选胶囊逻辑
+    const filterButtons = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("[data-lab-filter]")
+    );
+    const cards = Array.from(
+      grid.querySelectorAll<HTMLElement>("[data-lab-card]")
+    );
+
+    const filterHandlers: Array<{
+      btn: HTMLButtonElement;
+      fn: () => void;
+    }> = [];
+
+    function applyFilter(value: string): void {
+      for (const btn of filterButtons) {
+        const active = btn.dataset.labFilter === value;
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+        btn.classList.toggle("btn-primary", active);
+        btn.classList.toggle("btn-outline", !active);
+        btn.classList.toggle("border-base-300", !active);
+      }
+
+      for (const card of cards) {
+        const visible = value === "all" || card.dataset.labKind === value;
+        card.hidden = !visible;
+        if (visible) {
+          const stage = card.querySelector<HTMLElement>("[data-lab-stage]");
+          if (stage && stage.dataset.demoState === "idle") {
+            observer?.observe(stage);
+          }
+        }
+      }
+    }
+
+    for (const btn of filterButtons) {
+      const fn = () => applyFilter(btn.dataset.labFilter ?? "all");
+      filterHandlers.push({ btn, fn });
+      btn.addEventListener("click", fn);
+    }
+
+    const cleanupAll = () => {
+      if (disposed) return;
+      disposed = true;
+      observer?.disconnect();
+      observer = null;
+      for (const cleanup of cleanups.values()) {
+        cleanup();
+      }
+      cleanups.clear();
+      for (const { btn, fn } of filterHandlers) {
+        btn.removeEventListener("click", fn);
+      }
+    };
+
+    window.__labGalleryCleanup = cleanupAll;
+    document.addEventListener("astro:before-swap", cleanupAll, { once: true });
+  }
+
+  document.addEventListener("astro:page-load", initLabGallery);
+  initLabGallery();
+</script>

@@ -1,97 +1,229 @@
 ---
 /**
- * 动画展示（静音循环视频 + 首帧 WebP 封面）
+ * 首页底部双窗展示：此刻实验 × 心动画面
  * ============================================================
- * 原先直接放两个共 2.98 MB 的 GIF：既无法暂停，也不遵守减弱动效偏好。
- * 现在已由 ffmpeg 转为 WebM + MP4 + 首帧静态 WebP（体积降约 82%）：
- *   · 正常偏好：进入视口时才启动播放（preload="none"），离开视口自动暂停
- *   · prefers-reduced-motion: reduce：默认仅展示静态 WebP 封面，不自动播
- *   · 每条提供轻量播放/暂停切换按钮，方便手动控制
+ * 左窗：零首屏 JS 负担的精选迷你图形学实验（默认展示克制精致的静态预览与
+ *       一键「点击激活交互」按钮；激活后按需动态 import toonShadingDemo.ts，
+ *       可在首页直接拖拽光源与分屏对比线，也可一键直通 /lab）
+ * 右窗：保留原有二次元心动视频片段（clip-1），配克制注脚标签与播放/暂停按钮，
+ *       严格遵守 IntersectionObserver、prefers-reduced-motion 与纯净阅读模式。
  *
  * 想删掉这个区块？
  *   1. 删掉这个文件
- *   2. 删掉 index.astro 里的 import 和 <MotionShowcase />
- *   3. 删掉 public/media/motion/ 目录
+ *   2. 删掉 src/pages/index.astro 里的 import 和 <MotionShowcase />
+ *   3. 如不再需要视频素材，可一并删掉 public/media/motion/ 目录
  * ============================================================
  */
+import { getRelativeLocaleUrl } from "astro:i18n";
+
+import IconArrowRight from "@/assets/icons/IconArrowRight.svg";
+import config from "@/config";
 import { useTranslations } from "@/i18n";
 import { getAssetPath } from "@/utils/withBase";
-import config from "@/config";
 
 const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 
-const clips = [
-  {
-    id: "motion-clip-1",
-    webm: getAssetPath("media/motion/clip-1.webm"),
-    mp4: getAssetPath("media/motion/clip-1.mp4"),
-    poster: getAssetPath("media/motion/clip-1.webp"),
-    width: 560,
-    height: 315,
-  },
-  {
-    id: "motion-clip-2",
-    webm: getAssetPath("media/motion/clip-2.webm"),
-    mp4: getAssetPath("media/motion/clip-2.mp4"),
-    poster: getAssetPath("media/motion/clip-2.webp"),
-    width: 560,
-    height: 315,
-  },
-];
+const labHref = getRelativeLocaleUrl(locale, "lab");
+const toonHref = `${labHref}#demo-toon-shading`;
+
+const clip = {
+  id: "motion-clip-1",
+  webm: getAssetPath("media/motion/clip-1.webm"),
+  mp4: getAssetPath("media/motion/clip-1.mp4"),
+  poster: getAssetPath("media/motion/clip-1.webp"),
+  width: 560,
+  height: 315,
+};
+
+const demoLabelsJson = JSON.stringify({
+  blinnPhong: t.lab.ctrlBlinnPhong,
+  toonShading: t.lab.ctrlToon,
+  bands: t.lab.ctrlBands,
+  split: t.lab.ctrlSplit,
+});
 ---
 
 <section
   id="motion"
-  class="mt-10 sm:mt-12"
+  class="mt-12 sm:mt-14"
   data-play-label={t.a11y.motionPlay}
   data-pause-label={t.a11y.motionPause}
+  data-demo-labels={demoLabelsJson}
+  data-activating-label={t.lab.showcaseActivating}
+  data-load-failed={t.lab.loadFailed}
 >
-  <div class="mb-5">
-    <h2 class="section-heading">{t.home.motionTitle}</h2>
+  <div class="mb-5 flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h2 class="section-heading">{t.lab.showcaseTitle}</h2>
+      <p class="section-lede">{t.lab.showcaseDesc}</p>
+    </div>
 
-    <p class="section-lede">{t.home.motionDesc}</p>
+    <a
+      href={labHref}
+      class="link link-hover text-primary inline-flex min-h-11 shrink-0 items-center gap-2 text-sm font-semibold"
+    >
+      <span>{t.lab.showcaseEnterLab}</span>
+      <IconArrowRight class="size-4 rtl:-rotate-180" aria-hidden="true" />
+    </a>
   </div>
 
-  <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-    {
-      clips.map(clip => (
-        <li class="group relative overflow-hidden rounded-[1.25rem]">
-          <video
-            id={clip.id}
-            class="border-base-300 bg-base-100 block aspect-video h-auto w-full rounded-[1.25rem] border object-cover"
-            width={clip.width}
-            height={clip.height}
-            poster={clip.poster}
-            muted
-            loop
-            playsinline
-            preload="none"
-            data-motion-video
+  <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+    {/* 左窗：此刻实验（点击按需加载 toonShadingDemo，零初始 JS 负担） */}
+    <article
+      class="border-base-300 bg-base-100 rounded-box flex flex-col justify-between overflow-hidden border p-4 sm:p-5"
+    >
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span
+            class="badge badge-primary badge-outline badge-sm font-mono text-[11px]"
           >
-            <source src={clip.webm} type="video/webm" />
-            <source src={clip.mp4} type="video/mp4" />
-          </video>
+            {t.lab.showcaseLabBadge}
+          </span>
+          <h3 class="text-base-content text-sm font-bold sm:text-base">
+            {t.lab.showcaseLabTitle}
+          </h3>
+        </div>
 
-          <button
-            type="button"
-            data-motion-toggle={clip.id}
-            aria-label={t.a11y.motionPlay}
-            aria-pressed="false"
-            class="bg-base-100/85 text-base-content hover:text-primary border-base-300 absolute right-3 bottom-3 inline-flex min-h-9 min-w-9 items-center justify-center rounded-full border px-2.5 text-xs font-medium backdrop-blur-sm transition-colors"
+        <a
+          href={toonHref}
+          class="text-base-content-muted hover:text-primary inline-flex items-center gap-1 font-mono text-xs transition-colors"
+        >
+          <span>/lab</span>
+          <IconArrowRight class="size-3.5 rtl:-rotate-180" aria-hidden="true" />
+        </a>
+      </div>
+
+      <div class="flex-1" data-showcase-lab-stage data-demo-state="idle">
+        {/* 静态高颜值预览封面：点击激活后替换为真实可拖拽 Canvas 2D 实验 */}
+        <div
+          class="border-base-300 bg-base-200/80 relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-xl border p-4 text-center"
+        >
+          <svg
+            viewBox="0 0 320 180"
+            class="pointer-events-none absolute inset-0 h-full w-full opacity-90"
+            aria-hidden="true"
           >
-            <span data-motion-icon aria-hidden="true">
-              ▶
-            </span>
-          </button>
-        </li>
-      ))
-    }
-  </ul>
+            <defs>
+              <radialGradient id="showcase-bp" cx="38%" cy="35%" r="60%">
+                <stop offset="0%" stop-color="#fff4fa"></stop>
+                <stop offset="35%" stop-color="#f06292"></stop>
+                <stop offset="100%" stop-color="#3b2667"></stop>
+              </radialGradient>
+              <clipPath id="showcase-left-half">
+                <rect x="0" y="0" width="160" height="180"></rect>
+              </clipPath>
+              <clipPath id="showcase-right-half">
+                <rect x="160" y="0" width="160" height="180"></rect>
+              </clipPath>
+            </defs>
+
+            {/* 左侧 Blinn-Phong 平滑球体示意 */}
+            <circle
+              cx="160"
+              cy="90"
+              r="54"
+              fill="url(#showcase-bp)"
+              clip-path="url(#showcase-left-half)"></circle>
+
+            {/* 右侧赛璐璐离散色阶 + 描边示意 */}
+            <g clip-path="url(#showcase-right-half)">
+              <circle
+                cx="160"
+                cy="90"
+                r="54"
+                fill="#5b3b8c"
+                stroke="#1c1430"
+                stroke-width="3"></circle>
+              <circle cx="148" cy="78" r="46" fill="#d6336c"></circle>
+              <circle cx="142" cy="70" r="30" fill="#f783ac"></circle>
+              <circle cx="136" cy="64" r="9" fill="#fff5fa"></circle>
+            </g>
+
+            {/* 中央对比线 */}
+            <line
+              x1="160"
+              y1="14"
+              x2="160"
+              y2="166"
+              stroke="currentColor"
+              stroke-opacity="0.35"
+              stroke-dasharray="4 4"></line>
+          </svg>
+
+          <div
+            class="bg-base-100/85 border-base-300 relative z-10 flex max-w-xs flex-col items-center gap-2.5 rounded-xl border px-4 py-3 backdrop-blur-sm"
+          >
+            <p class="text-base-content-strong text-xs leading-5">
+              {t.lab.showcaseLabHint}
+            </p>
+            <button
+              type="button"
+              class="btn btn-primary btn-xs rounded-full px-3.5"
+              data-showcase-lab-activate
+            >
+              {t.lab.showcaseActivate}
+            </button>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    {/* 右窗：心动画面（保留原有 clip-1 与严苛的暂停/减弱动效策略） */}
+    <article
+      class="border-base-300 bg-base-100 rounded-box flex flex-col justify-between overflow-hidden border p-4 sm:p-5"
+    >
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <span
+          class="badge badge-secondary badge-outline badge-sm font-mono text-[11px]"
+        >
+          {t.lab.showcaseClipBadge}
+        </span>
+        <span class="text-base-content-faint text-xs">
+          {t.lab.showcaseClipCaption}
+        </span>
+      </div>
+
+      <div class="group relative overflow-hidden rounded-xl">
+        <video
+          id={clip.id}
+          class="border-base-300 bg-base-200 block aspect-video h-auto w-full rounded-xl border object-cover"
+          width={clip.width}
+          height={clip.height}
+          poster={clip.poster}
+          muted
+          loop
+          playsinline
+          preload="none"
+          data-motion-video
+        >
+          <source src={clip.webm} type="video/webm" />
+          <source src={clip.mp4} type="video/mp4" />
+        </video>
+
+        <span
+          class="bg-base-100/80 border-base-300 text-base-content-muted pointer-events-none absolute bottom-3 left-3 rounded-full border px-2.5 py-1 text-[11px] font-medium backdrop-blur-sm"
+        >
+          {t.home.motionTitle}
+        </span>
+
+        <button
+          type="button"
+          data-motion-toggle={clip.id}
+          aria-label={t.a11y.motionPlay}
+          aria-pressed="false"
+          class="bg-base-100/85 text-base-content hover:text-primary border-base-300 absolute right-3 bottom-3 inline-flex min-h-9 min-w-9 items-center justify-center rounded-full border px-2.5 text-xs font-medium backdrop-blur-sm transition-colors"
+        >
+          <span data-motion-icon aria-hidden="true">▶</span>
+        </button>
+      </div>
+    </article>
+  </div>
 </section>
 
 <script>
   import { CALM_MODE_EVENT_NAME } from "@/utils/commandPalette";
+  import type { LabDemoCleanup } from "@/utils/labDemos";
 
   declare global {
     interface Window {
@@ -111,10 +243,63 @@ const clips = [
 
     const playLabel = section.dataset.playLabel ?? "Play";
     const pauseLabel = section.dataset.pauseLabel ?? "Pause";
+    const activatingLabel = section.dataset.activatingLabel ?? "Loading…";
+    const loadFailedLabel = section.dataset.loadFailed ?? "Failed to load.";
+    let demoLabels: Record<string, string> = {};
+    try {
+      demoLabels = JSON.parse(section.dataset.demoLabels ?? "{}") as Record<
+        string,
+        string
+      >;
+    } catch {
+      demoLabels = {};
+    }
+
     const reducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches;
 
+    let disposed = false;
+    let labCleanup: LabDemoCleanup | null = null;
+
+    // 左窗：点击后按需懒加载 toonShadingDemo
+    const labStage = section.querySelector<HTMLElement>(
+      "[data-showcase-lab-stage]"
+    );
+    const activateBtn = section.querySelector<HTMLButtonElement>(
+      "[data-showcase-lab-activate]"
+    );
+
+    const onActivateLab = async () => {
+      if (!labStage || labStage.dataset.demoState !== "idle") return;
+      labStage.dataset.demoState = "loading";
+      if (activateBtn) {
+        activateBtn.disabled = true;
+        activateBtn.textContent = activatingLabel;
+      }
+      try {
+        const mod = await import("@/scripts/lab-demos/toonShadingDemo");
+        if (disposed || !labStage.isConnected) return;
+        labCleanup = mod.mount(labStage, {
+          compact: true,
+          labels: demoLabels,
+        });
+        labStage.dataset.demoState = "mounted";
+      } catch {
+        if (disposed) return;
+        labStage.dataset.demoState = "error";
+        labStage.textContent = loadFailedLabel;
+      }
+    };
+
+    if (activateBtn && !activateBtn.dataset.bound) {
+      activateBtn.dataset.bound = "true";
+      activateBtn.addEventListener("click", () => {
+        void onActivateLab();
+      });
+    }
+
+    // 右窗：视频 IntersectionObserver + 纯净阅读模式 / 减弱动效严格暂停
     const videos = Array.from(
       section.querySelectorAll<HTMLVideoElement>("[data-motion-video]")
     );
@@ -211,10 +396,18 @@ const clips = [
 
     window.addEventListener(CALM_MODE_EVENT_NAME, handleCalmModeChange);
 
-    window.__motionShowcaseCleanup = () => {
+    const cleanup = () => {
+      if (disposed) return;
+      disposed = true;
       observer?.disconnect();
+      observer = null;
       window.removeEventListener(CALM_MODE_EVENT_NAME, handleCalmModeChange);
+      labCleanup?.();
+      labCleanup = null;
     };
+
+    window.__motionShowcaseCleanup = cleanup;
+    document.addEventListener("astro:before-swap", cleanup, { once: true });
   }
 
   document.addEventListener("astro:page-load", initMotionShowcase);

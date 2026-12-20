@@ -95,8 +95,8 @@ const isActive = (path: string) => {
  */
 const navItems = [
   { path: "/posts", label: t.nav.posts },
-  { path: "/friends", label: t.nav.friends },
-  { path: "/notes", label: t.nav.notes },
+  { path: "/lab", label: t.lab.navLab },
+  { path: "/notes", label: t.lab.navNotes },
   { path: "/projects", label: t.nav.projects },
 ];
 
@@ -120,15 +120,14 @@ const moreItems = [
   ...(features.showArchives !== false
     ? [{ path: "/archives", label: t.nav.archives }]
     : []),
-  { path: "/now", label: t.nav.now },
-  { path: "/profile", label: t.nav.about },
-  { path: "/about", label: t.nav.credits },
+  { path: "/friends", label: t.nav.friends },
+  { path: "/profile", label: t.lab.navAbout },
   /**
    * /rss 是**订阅说明书**那一页（不是 /rss.xml 那段 XML）。
    * 放「更多」而不是主导航：订阅是偶尔做一次的事，
    * 不该占主导航的位置。
    */
-  { path: "/rss", label: t.nav.rss },
+  { path: "/rss", label: t.lab.navRss },
 ];
 
 /**

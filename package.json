@@ -29,6 +29,7 @@
     "friends:test": "node practice/tests/friends.ts",
     "notes:test": "node practice/tests/notes.ts",
     "projects:test": "node practice/tests/projects.ts",
+    "lab:test": "node practice/tests/lab.ts",
     "dynamic:data:test": "node practice/tests/dynamic-data.ts",
     "dynamic:discovery:test": "node practice/tests/dynamic-discovery.ts",
     "pagination:test": "node practice/tests/pagination.ts",

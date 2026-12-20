@@ -1,0 +1,307 @@
+---
+/**
+ * 项目活档案详情页  /projects/[slug]
+ * ============================================================
+ * 自包含按需渲染页（export const prerender = false，30s CDN 缓存）：
+ *   1. 渲染 src/content/projects/[slug].md 的完整说明、状态徽章与技术标签
+ *   2. 若项目关联了 /lab 交互实验，渲染直达实验入口卡
+ *   3. 按项目 tags（大小写不敏感）实时从 Neon 公开层拉取关联长文与说说，
+ *      组装为「项目演进时间线」（无数据时优雅省略，不显示空报错）
+ *
+ * 想删掉这个页面？
+ *   删掉本文件与 src/utils/projectTimeline.ts，并在 src/pages/projects.astro 恢复内联正文即可。
+ * ============================================================
+ */
+import { getCollection, render } from "astro:content";
+import { getRelativeLocaleUrl } from "astro:i18n";
+
+import IconArrowRight from "@/assets/icons/IconArrowRight.svg";
+import Breadcrumb from "@/components/Breadcrumb.astro";
+import Datetime from "@/components/Datetime.astro";
+import Footer from "@/components/Footer.astro";
+import Header from "@/components/Header.astro";
+import Main from "@/components/Main.astro";
+import Layout from "@/layouts/Layout.astro";
+import config from "@/config";
+import { tplStr, useTranslations } from "@/i18n";
+import {
+  logPublicReadError,
+  publicNotFound,
+  setPublicCache,
+} from "@/lib/publicCache";
+import { listPublicNotes } from "@/lib/publicNotes";
+import { listPublicPosts } from "@/lib/publicPosts";
+import { getPostUrl } from "@/utils/getPostPaths";
+import { getLabDemosByProject } from "@/utils/labDemos";
+import { summarizeNoteExcerpt } from "@/utils/noteExcerpt";
+import { buildProjectTimeline } from "@/utils/projectTimeline";
+
+export const prerender = false;
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+const slug = (Astro.params.slug ?? "").trim();
+
+const entries = await getCollection("projects");
+const entry = entries.find(item => item.id === slug);
+
+if (!entry) {
+  return publicNotFound();
+}
+
+const { Content } = await render(entry);
+const associatedDemos = getLabDemosByProject(entry.id);
+
+// 从 Neon 公开层拉取文章与说说；若数据库短暂不可用则降级省略时间线，不阻断项目文档阅读
+let timelineResult = {
+  items: [] as ReturnType<typeof buildProjectTimeline>["items"],
+  postCount: 0,
+  noteCount: 0,
+};
+let dbHealthy = true;
+
+try {
+  const [publicPosts, publicNotes] = await Promise.all([
+    listPublicPosts(),
+    listPublicNotes(),
+  ]);
+  timelineResult = buildProjectTimeline(
+    entry.data.tags,
+    publicPosts,
+    publicNotes,
+    24
+  );
+} catch (error) {
+  dbHealthy = false;
+  logPublicReadError(error);
+}
+
+// 仅在数据库正常返回时写入 30s 公开 CDN 缓存，避免把降级空结果长期缓存
+if (dbHealthy) {
+  setPublicCache(Astro.response.headers);
+}
+
+const projectsListHref = getRelativeLocaleUrl(locale, "projects");
+---
+
+<Layout
+  title={`${entry.data.title} | ${t.pages.projectsTitle} | ${config.site.title}`}
+  description={entry.data.description || entry.data.summary}
+>
+  <Header />
+  <Breadcrumb currentLabel={entry.data.title} />
+
+  <Main
+    pageTitle={entry.data.title}
+    pageDesc={entry.data.description || entry.data.summary}
+  >
+    {/* 顶部项目元信息卡片 */}
+    <section
+      class="border-base-300 bg-base-100 rounded-box mb-8 border p-5 sm:p-6"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <span
+            class="badge badge-outline badge-sm border-primary/40 text-primary"
+          >
+            {entry.data.status}
+          </span>
+          {
+            entry.data.tags.map(tag => (
+              <span class="badge badge-ghost badge-sm">{tag}</span>
+            ))
+          }
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <a href={projectsListHref} class="btn btn-ghost btn-sm">
+            {t.lab.projectsBackToList}
+          </a>
+          {
+            entry.data.href?.trim() && (
+              <a
+                href={entry.data.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-primary btn-sm"
+              >
+                {t.projects.viewSource} ↗
+              </a>
+            )
+          }
+        </div>
+      </div>
+
+      {/* 完整 Markdown 说明 */}
+      {
+        entry.body?.trim() && (
+          <div class="app-prose prose-sm sm:prose-base border-base-300 mt-5 max-w-none border-t pt-5">
+            <Content />
+          </div>
+        )
+      }
+    </section>
+
+    {/* 关联的 /lab 交互实验入口 */}
+    {
+      associatedDemos.length > 0 && (
+        <section class="mb-10">
+          <div class="mb-4">
+            <h2 class="section-heading">{t.lab.projectsLabsTitle}</h2>
+            <p class="section-lede">{t.lab.projectsLabsDesc}</p>
+          </div>
+
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {associatedDemos.map(demo => {
+              const demoHref = `${getRelativeLocaleUrl(locale, "lab")}#demo-${demo.id}`;
+              const isDraft = demo.kind === "draft";
+              return (
+                <a
+                  href={demoHref}
+                  class="border-base-300 bg-base-100 hover:border-primary/60 group rounded-box flex flex-col justify-between border p-5 transition-colors motion-reduce:transition-none"
+                >
+                  <div>
+                    <div class="mb-2 flex items-center justify-between gap-2">
+                      <span
+                        class:list={[
+                          "badge badge-sm font-mono",
+                          isDraft
+                            ? "badge-secondary badge-outline"
+                            : "badge-primary badge-outline",
+                        ]}
+                      >
+                        {isDraft ? t.lab.kindDraft : t.lab.kindExperiment}
+                      </span>
+                      <span class="text-base-content-faint font-mono text-xs">
+                        /lab
+                      </span>
+                    </div>
+
+                    <h3 class="subsection-heading group-hover:text-primary transition-colors">
+                      {demo.title}
+                    </h3>
+                    <p class="text-base-content-muted mt-1.5 text-sm leading-6">
+                      {demo.summary}
+                    </p>
+                  </div>
+
+                  <span class="text-primary mt-4 inline-flex items-center gap-1.5 text-sm font-semibold">
+                    <span>{t.lab.projectsOpenLab}</span>
+                    <IconArrowRight
+                      class="size-4 shrink-0 rtl:-rotate-180"
+                      aria-hidden="true"
+                    />
+                  </span>
+                </a>
+              );
+            })}
+          </div>
+        </section>
+      )
+    }
+
+    {
+      /* 项目演进时间线（按项目 tags 自动聚合站内长文与说说；空数据时优雅省略） */
+    }
+    {
+      timelineResult.items.length > 0 && (
+        <section>
+          <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 class="section-heading">{t.lab.projectsTimelineTitle}</h2>
+              <p class="section-lede">{t.lab.projectsTimelineDesc}</p>
+            </div>
+            <span class="text-base-content-faint font-mono text-xs tabular-nums">
+              {tplStr(t.lab.projectsTimelineStats, {
+                posts: timelineResult.postCount,
+                notes: timelineResult.noteCount,
+              })}
+            </span>
+          </div>
+
+          <ol class="border-base-300 ml-2 border-l">
+            {timelineResult.items.map(item => (
+              <li class="relative pb-7 pl-6 last:pb-0">
+                <span
+                  class:list={[
+                    "bg-base-100 absolute -left-[5px] mt-1.5 size-[10px] rounded-full border-2",
+                    item.kind === "post"
+                      ? "border-primary"
+                      : "border-secondary",
+                  ]}
+                  aria-hidden="true"
+                />
+
+                <div class="border-base-300 bg-base-100 rounded-box border p-4 sm:p-5">
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <span
+                      class:list={[
+                        "badge badge-xs font-medium",
+                        item.kind === "post"
+                          ? "badge-primary badge-soft"
+                          : "badge-secondary badge-soft",
+                      ]}
+                    >
+                      {item.kind === "post"
+                        ? t.lab.projectsTimelinePostBadge
+                        : t.lab.projectsTimelineNoteBadge}
+                    </span>
+
+                    <Datetime
+                      pubDatetime={item.date}
+                      modDatetime={item.kind === "post" ? item.updatedAt : null}
+                      timezone={config.site.timezone}
+                      size="sm"
+                    />
+
+                    {item.matchedTags.map(tag => (
+                      <span class="badge badge-ghost badge-xs">#{tag}</span>
+                    ))}
+                  </div>
+
+                  {item.kind === "post" ? (
+                    <div class="mt-2.5">
+                      <h3 class="text-base-content text-base font-bold sm:text-lg">
+                        <a
+                          href={getPostUrl(item.id, locale)}
+                          class="hover:text-primary transition-colors motion-reduce:transition-none"
+                        >
+                          {item.title}
+                        </a>
+                      </h3>
+                      {item.description && (
+                        <p class="text-base-content-muted mt-1 line-clamp-2 text-sm leading-6">
+                          {item.description}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div class="mt-2.5 flex flex-col gap-2">
+                      <p class="text-base-content-strong text-sm leading-6">
+                        {summarizeNoteExcerpt(item.body, 140)}
+                      </p>
+                      <div>
+                        <a
+                          href={`${getRelativeLocaleUrl(locale, "notes")}?tag=${encodeURIComponent(item.matchedTags[0] ?? "")}`}
+                          class="link link-hover text-primary inline-flex items-center gap-1 text-xs font-semibold"
+                        >
+                          <span>{t.lab.projectsTimelineViewNotes}</span>
+                          <IconArrowRight
+                            class="size-3.5 shrink-0 rtl:-rotate-180"
+                            aria-hidden="true"
+                          />
+                        </a>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )
+    }
+  </Main>
+
+  <Footer />
+</Layout>

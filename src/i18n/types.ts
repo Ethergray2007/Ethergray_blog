@@ -667,4 +667,69 @@ export interface UIStrings {
     contextLost: string;
     pausedForMotion: string;
   };
+  /** /lab 交互画廊、/projects/[slug] 活档案与首页双窗展示 */
+  lab: {
+    /** 导航与面包屑 */
+    navLab: string;
+    navNotes: string;
+    navAbout: string;
+    navRss: string;
+
+    /** /lab 画廊页 */
+    pageTitle: string;
+    pageDesc: string;
+    filterAll: string;
+    filterExperiment: string;
+    filterDraft: string;
+    kindExperiment: string;
+    kindDraft: string;
+    loadingDemo: string;
+    loadFailed: string;
+    relatedProject: string;
+    viewProject: string;
+
+    /** 实验画布控件 */
+    ctrlGridRes: string;
+    ctrlBarycentric: string;
+    ctrlShowGrid: string;
+    ctrlWireframe: string;
+    ctrlReset: string;
+    ctrlCoveredPixels: string;
+    ctrlBlinnPhong: string;
+    ctrlToon: string;
+    ctrlShininess: string;
+    ctrlBands: string;
+    ctrlOutline: string;
+    ctrlSplit: string;
+    ctrlSmoothK: string;
+    ctrlCopyGlsl: string;
+    ctrlGlslCopied: string;
+    ctrlGlslCopyFailed: string;
+
+    /** /projects 摘要卡与 /projects/[slug] 活档案页 */
+    projectsViewDetail: string;
+    projectsDemoCount: string;
+    projectsBackToList: string;
+    projectsLabsTitle: string;
+    projectsLabsDesc: string;
+    projectsOpenLab: string;
+    projectsTimelineTitle: string;
+    projectsTimelineDesc: string;
+    projectsTimelineStats: string;
+    projectsTimelinePostBadge: string;
+    projectsTimelineNoteBadge: string;
+    projectsTimelineViewNotes: string;
+
+    /** 首页底部「此刻实验 × 心动画面」双窗 */
+    showcaseTitle: string;
+    showcaseDesc: string;
+    showcaseLabBadge: string;
+    showcaseLabTitle: string;
+    showcaseLabHint: string;
+    showcaseActivate: string;
+    showcaseActivating: string;
+    showcaseEnterLab: string;
+    showcaseClipBadge: string;
+    showcaseClipCaption: string;
+  };
 }
