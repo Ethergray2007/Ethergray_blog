@@ -1,3 +1,5 @@
+import { playSound } from "@/utils/soundEngine";
+
 const THEME_KEY = "theme";
 const LIGHT = "light";
 const DARK = "dark";
@@ -72,6 +74,7 @@ function setup(): void {
   button.addEventListener("click", () => {
     themeValue = themeValue === LIGHT ? DARK : LIGHT;
     persist();
+    playSound("theme");
   });
 }
 

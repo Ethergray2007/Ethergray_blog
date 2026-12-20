@@ -15,7 +15,13 @@
 
 export type CommandKind = "nav" | "action";
 
-export type CommandAction = "toggle-theme" | "random-post" | "toggle-calm-mode";
+export type CommandAction =
+  | "toggle-theme"
+  | "random-post"
+  | "toggle-calm-mode"
+  | "toggle-sound"
+  | "cycle-bg-preset"
+  | "trigger-wireframe-scan";
 
 export interface PaletteCommand {
   id: string;

@@ -8,6 +8,8 @@ import config from "@/config";
 
 import BackToTop from "@/components/BackToTop.astro";
 import CommandPalette from "@/components/CommandPalette.astro";
+import EasterEggHost from "@/components/EasterEggHost.astro";
+import GenerativeBg from "@/components/GenerativeBg.astro";
 import ToastHost from "@/components/ToastHost.astro";
 
 import "@/styles/global.css";
@@ -235,10 +237,14 @@ const atomHref = getAssetPath("atom.xml");
           value: theme,
         };
 
-        // 首帧同步恢复纯净阅读模式，避免加载后氛围层闪现一下再消失。
+        // 首帧同步恢复纯净阅读模式与氛围底纹预设，避免加载后网格闪现再切换。
         try {
           if (localStorage.getItem("ethergray-calm-mode") === "true") {
             root.setAttribute("data-calm-mode", "true");
+          }
+          const bgPreset = localStorage.getItem("ethergray-bg-preset");
+          if (bgPreset === "sakura" || bgPreset === "contour") {
+            root.setAttribute("data-bg-preset", bgPreset);
           }
         } catch {
           // 忽略无痕模式或存储受限
@@ -275,6 +281,7 @@ const atomHref = getAssetPath("atom.xml");
           <div class="atmosphere__grid" />
           <div class="atmosphere__glow" />
         </div>
+        {!isAdminPage && <GenerativeBg />}
 
         <slot />
 
@@ -286,6 +293,7 @@ const atomHref = getAssetPath("atom.xml");
         */}
         {showBackToTop && <BackToTop />}
         {!isAdminPage && config.features.search !== false && <CommandPalette />}
+        {!isAdminPage && <EasterEggHost />}
         <ToastHost />
 
         <script>import "@/scripts/theme";</script>

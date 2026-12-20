@@ -744,4 +744,23 @@ export interface UIStrings {
     searchKindNote: string;
     searchKindProject: string;
   };
+  /** 触感音效、生成式氛围底纹与图形学彩蛋 */
+  delight: {
+    actionSound: string;
+    actionSoundOn: string;
+    actionSoundOff: string;
+    soundEnabled: string;
+    soundDisabled: string;
+    actionBgPreset: string;
+    bgPresetGrid: string;
+    bgPresetSakura: string;
+    bgPresetContour: string;
+    bgPresetSwitched: string;
+    bgPresetCalmHint: string;
+    actionWireframeScan: string;
+    wireframeCalmNotice: string;
+    consoleTitle: string;
+    consoleTagline: string;
+    consoleHint: string;
+  };
 }

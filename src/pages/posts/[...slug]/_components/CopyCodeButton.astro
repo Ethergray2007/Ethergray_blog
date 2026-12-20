@@ -24,6 +24,7 @@
 <script>
   import { formatCodeLanguage } from "@/utils/codeLanguage";
   import { copyTextToClipboard } from "@/utils/clipboard";
+  import { playSound } from "@/utils/soundEngine";
   import { showToast } from "@/utils/toast";
 
   function getCodeText(codeBlock: HTMLElement): string {
@@ -108,6 +109,7 @@
         textSpan.textContent = ok ? labels.copied : labels.failed;
         iconWrap.innerHTML = ok ? CHECK_ICON : COPY_ICON;
         button.dataset.state = ok ? "done" : "error";
+        if (ok) playSound("copy");
         showToast(ok ? labels.copied : labels.failed, {
           tone: ok ? "success" : "error",
         });

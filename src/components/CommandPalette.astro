@@ -149,6 +149,66 @@ const commands: PaletteCommand[] = [
         },
       ]
     : []),
+  {
+    id: "action-sound",
+    label: t.delight.actionSound,
+    group: "action",
+    action: "toggle-sound",
+    keywords: [
+      "sound",
+      "audio",
+      "sfx",
+      "mute",
+      "tactile",
+      "音效",
+      "触感",
+      "声音",
+      "静音",
+    ],
+  },
+  {
+    id: "action-bg-preset",
+    label: t.delight.actionBgPreset.replace(
+      "{{preset}}",
+      t.delight.bgPresetGrid
+    ),
+    group: "action",
+    action: "cycle-bg-preset",
+    keywords: [
+      "background",
+      "backdrop",
+      "ambient",
+      "grid",
+      "sakura",
+      "plum",
+      "contour",
+      "氛围",
+      "底纹",
+      "背景",
+      "网格",
+      "樱花",
+      "樱枝",
+      "等高线",
+    ],
+  },
+  {
+    id: "action-wireframe-scan",
+    label: t.delight.actionWireframeScan,
+    group: "action",
+    action: "trigger-wireframe-scan",
+    keywords: [
+      "wireframe",
+      "scan",
+      "easter",
+      "egg",
+      "konami",
+      "shader",
+      "线框",
+      "扫描",
+      "彩蛋",
+      "图形学",
+    ],
+  },
 ];
 
 const searchPageHref = getRelativeLocaleUrl(locale, "search");
@@ -253,6 +313,16 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
       kindPost: t.wikiLinks.searchKindPost,
       kindNote: t.wikiLinks.searchKindNote,
       kindProject: t.wikiLinks.searchKindProject,
+      actionSoundOn: t.delight.actionSoundOn,
+      actionSoundOff: t.delight.actionSoundOff,
+      soundEnabled: t.delight.soundEnabled,
+      soundDisabled: t.delight.soundDisabled,
+      actionBgPreset: t.delight.actionBgPreset,
+      bgPresetGrid: t.delight.bgPresetGrid,
+      bgPresetSakura: t.delight.bgPresetSakura,
+      bgPresetContour: t.delight.bgPresetContour,
+      bgPresetSwitched: t.delight.bgPresetSwitched,
+      bgPresetCalmHint: t.delight.bgPresetCalmHint,
     },
   })}
 />
@@ -484,6 +554,17 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
     type PublicSearchKind,
     type PublicSearchResult,
   } from "@/utils/publicSearch";
+  import { triggerWireframeScan } from "@/utils/easterEgg";
+  import {
+    cycleBgPreset,
+    getStoredBgPreset,
+    type BgPreset,
+  } from "@/utils/generativeBg";
+  import {
+    isSoundEnabled,
+    playSound,
+    toggleSoundEnabled,
+  } from "@/utils/soundEngine";
   import { showToast } from "@/utils/toast";
 
   declare global {
@@ -694,6 +775,7 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
       if (entry.group !== "posts" && entry.action === "toggle-calm-mode") {
         const nextEnabled = !isCalmModeEnabled();
         applyCalmMode(nextEnabled);
+        if (!nextEnabled) playSound("tick");
         showToast(
           nextEnabled
             ? (texts.calmModeEnabled ?? "")
@@ -702,7 +784,38 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
         );
         return;
       }
+      if (entry.group !== "posts" && entry.action === "toggle-sound") {
+        const nextEnabled = toggleSoundEnabled();
+        if (nextEnabled) playSound("tick");
+        showToast(
+          nextEnabled
+            ? (texts.soundEnabled ?? "")
+            : (texts.soundDisabled ?? ""),
+          { tone: "info" }
+        );
+        return;
+      }
+      if (entry.group !== "posts" && entry.action === "cycle-bg-preset") {
+        const nextPreset = cycleBgPreset();
+        playSound("tick");
+        const presetLabel = resolveBgPresetLabel(nextPreset);
+        const template = isCalmModeEnabled()
+          ? (texts.bgPresetCalmHint ?? texts.bgPresetSwitched ?? "")
+          : (texts.bgPresetSwitched ?? "");
+        showToast(template.replace("{{preset}}", presetLabel), {
+          tone: "info",
+        });
+        return;
+      }
+      if (
+        entry.group !== "posts" &&
+        entry.action === "trigger-wireframe-scan"
+      ) {
+        triggerWireframeScan();
+        return;
+      }
       if (entry.group !== "posts" && entry.action === "random-post") {
+        playSound("tick");
         void triggerRandomPost();
         return;
       }
@@ -715,6 +828,33 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
           location.href = target.href;
         }
       }
+    }
+
+    function resolveBgPresetLabel(preset: BgPreset): string {
+      if (preset === "sakura") return texts.bgPresetSakura ?? "Sakura";
+      if (preset === "contour") return texts.bgPresetContour ?? "Contour";
+      return texts.bgPresetGrid ?? "Grid";
+    }
+
+    function formatActionLabel(command: PaletteCommand): string {
+      if (command.action === "toggle-calm-mode") {
+        return isCalmModeEnabled()
+          ? (texts.actionCalmModeOn ?? command.label)
+          : (texts.actionCalmModeOff ?? command.label);
+      }
+      if (command.action === "toggle-sound") {
+        return isSoundEnabled()
+          ? (texts.actionSoundOn ?? command.label)
+          : (texts.actionSoundOff ?? command.label);
+      }
+      if (command.action === "cycle-bg-preset") {
+        const tpl = texts.actionBgPreset ?? command.label;
+        return tpl.replace(
+          "{{preset}}",
+          resolveBgPresetLabel(getStoredBgPreset())
+        );
+      }
+      return command.label;
     }
 
     function renderList(): void {
@@ -744,12 +884,7 @@ const searchPageHref = getRelativeLocaleUrl(locale, "search");
         .map(c => ({
           id: `cmd-${c.id}`,
           group: "action",
-          title:
-            c.action === "toggle-calm-mode"
-              ? isCalmModeEnabled()
-                ? (texts.actionCalmModeOn ?? c.label)
-                : (texts.actionCalmModeOff ?? c.label)
-              : c.label,
+          title: formatActionLabel(c),
           action: c.action,
         }));
 

@@ -619,4 +619,26 @@ export default {
     searchKindNote: "Note",
     searchKindProject: "Project",
   },
+
+  delight: {
+    actionSound: "Tactile sound",
+    actionSoundOn: "Tactile sound: On (click to mute)",
+    actionSoundOff: "Tactile sound: Off (click to enable)",
+    soundEnabled: "Tactile sound enabled (0 KB Web Audio)",
+    soundDisabled: "Tactile sound muted",
+    actionBgPreset: "Switch ambient backdrop (current: {{preset}})",
+    bgPresetGrid: "Grid",
+    bgPresetSakura: "Sakura",
+    bgPresetContour: "Contour",
+    bgPresetSwitched: "Ambient backdrop switched to: {{preset}}",
+    bgPresetCalmHint: "Backdrop saved as “{{preset}}” (paused in calm mode)",
+    actionWireframeScan: "Easter egg: launch wireframe scan",
+    wireframeCalmNotice:
+      "Wireframe scan unlocked ✨ (full-screen animation skipped in calm/reduced-motion mode)",
+    consoleTitle: "ETHERGRAY // RENDER PIPELINE READY",
+    consoleTagline:
+      "A personal playground of graphics & anime · Canvas 2D + 0 KB Web Audio",
+    consoleHint:
+      "Easter egg: press ↑↑↓↓←→←→BA anywhere, or Cmd/Ctrl+K to launch Wireframe Scan.",
+  },
 } satisfies UIStrings;

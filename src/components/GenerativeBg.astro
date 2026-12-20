@@ -1,0 +1,444 @@
+---
+/**
+ * “画一次即静止”的 Canvas 2D 生成式氛围背景
+ * ============================================================
+ * 自包含模块：只依赖 src/utils/generativeBg.ts 与 commandPalette.ts 的纯净模式事件。
+ *
+ * 【为什么只用 Canvas 2D 且画完立刻停止 rAF】
+ *   1. 绝不抢占 WebGL Context（实验室与 Shader 页面需要独占珍贵的 WebGL 上下文配额）
+ *   2. 严格遵循 AGENTS.md 与 atmosphere.css 铁律：放在 z-index: -1 装饰层、
+ *      pointer-events: none、绝不设 background-color、极低透明度不伤害正文对比度
+ *   3. `grid` 默认完全不画；`contour` 单帧画完；`sakura` 渐进长完（约 2 秒）后
+ *      立刻停掉 requestAnimationFrame，零常驻 CPU 占用
+ *   4. 首页首屏存在全屏海报时延迟到滚过首屏或空闲回调后再绘，绝不与 Hero 抢 LCP
+ *
+ * 想删掉这个功能？
+ *   1. 删掉本文件与 src/utils/generativeBg.ts
+ *   2. 删掉 src/layouts/Layout.astro 里的 import、<GenerativeBg /> 与内联恢复段
+ *   3. 删掉 src/components/CommandPalette.astro 里的 cycle-bg-preset 动作项
+ *   4. 删掉 src/styles/atmosphere.css 中与 data-bg-preset / .generative-bg 相关的规则
+ * ============================================================
+ */
+---
+
+<canvas
+  id="generative-bg-canvas"
+  class="generative-bg"
+  aria-hidden="true"
+  hidden></canvas>
+
+<style is:global>
+  .generative-bg {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce), print {
+    .generative-bg {
+      display: none !important;
+    }
+  }
+</style>
+
+<script>
+  import { CALM_MODE_EVENT_NAME } from "@/utils/commandPalette";
+  import {
+    BG_PRESET_EVENT_NAME,
+    extractContourSegments,
+    getStoredBgPreset,
+    planSakuraBranches,
+    shouldRenderGenerativeBg,
+    type BgPreset,
+  } from "@/utils/generativeBg";
+
+  const reducedMotionQuery = window.matchMedia(
+    "(prefers-reduced-motion: reduce)"
+  );
+
+  let activeRaf: number | null = null;
+  let idleHandle: number | null = null;
+  let idleTimeout: number | null = null;
+  let resizeTimer: number | null = null;
+  let scrollDeferredHandler: (() => void) | null = null;
+  let lastRenderedWidth = 0;
+  let lastRenderedHeight = 0;
+  let lastRenderedTheme = "";
+  let lastRenderedPreset: BgPreset | "" = "";
+
+  function isCalmMode(): boolean {
+    return document.documentElement.dataset.calmMode === "true";
+  }
+
+  function getTheme(): "dark" | "light" {
+    return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  }
+
+  function getCanvas(): HTMLCanvasElement | null {
+    return document.getElementById(
+      "generative-bg-canvas"
+    ) as HTMLCanvasElement | null;
+  }
+
+  function cancelPendingWork(): void {
+    if (activeRaf !== null) {
+      window.cancelAnimationFrame(activeRaf);
+      activeRaf = null;
+    }
+    if (
+      idleHandle !== null &&
+      typeof window.cancelIdleCallback === "function"
+    ) {
+      window.cancelIdleCallback(idleHandle);
+      idleHandle = null;
+    }
+    if (idleTimeout !== null) {
+      window.clearTimeout(idleTimeout);
+      idleTimeout = null;
+    }
+    if (scrollDeferredHandler) {
+      window.removeEventListener("scroll", scrollDeferredHandler);
+      scrollDeferredHandler = null;
+    }
+  }
+
+  function clearAndHideCanvas(): void {
+    cancelPendingWork();
+    const canvas = getCanvas();
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    canvas.hidden = true;
+    lastRenderedPreset = "";
+  }
+
+  function setupCanvasSize(
+    canvas: HTMLCanvasElement,
+    width: number,
+    height: number
+  ): CanvasRenderingContext2D | null {
+    // 上限 2x DPR：兼顾高清屏锐度与移动端显存占用
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.floor(width * dpr));
+    canvas.height = Math.max(1, Math.floor(height * dpr));
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    return ctx;
+  }
+
+  function renderContourOnce(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    theme: "dark" | "light"
+  ): void {
+    const cols = width >= 1024 ? 64 : 42;
+    const rows = height >= 720 ? 40 : 28;
+    const segments = extractContourSegments({
+      width,
+      height,
+      cols,
+      rows,
+    });
+
+    const primaryStroke =
+      theme === "dark"
+        ? "rgba(240, 98, 146, 0.11)"
+        : "rgba(214, 51, 108, 0.085)";
+    const secondaryStroke =
+      theme === "dark"
+        ? "rgba(167, 139, 250, 0.10)"
+        : "rgba(124, 58, 237, 0.075)";
+
+    ctx.lineCap = "round";
+    ctx.lineWidth = 1;
+
+    // 按奇偶等高线层级分两次批量描边，极快且单帧即止
+    ctx.beginPath();
+    ctx.strokeStyle = primaryStroke;
+    for (const seg of segments) {
+      if (seg.levelIndex % 2 === 0) {
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+      }
+    }
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.strokeStyle = secondaryStroke;
+    for (const seg of segments) {
+      if (seg.levelIndex % 2 !== 0) {
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+      }
+    }
+    ctx.stroke();
+  }
+
+  function renderSakuraProgressive(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    theme: "dark" | "light"
+  ): void {
+    const segments = planSakuraBranches({
+      width,
+      height,
+      seed: 20260419,
+      maxBranches: width < 640 ? 220 : 360,
+    });
+    if (segments.length === 0) return;
+
+    const stemColor =
+      theme === "dark"
+        ? "rgba(240, 98, 146, 0.16)"
+        : "rgba(180, 68, 114, 0.13)";
+    const blossomColor =
+      theme === "dark"
+        ? "rgba(248, 148, 184, 0.24)"
+        : "rgba(214, 51, 108, 0.18)";
+
+    ctx.lineCap = "round";
+
+    // 每帧绘制固定数量枝段，约 1.5~2.5 秒生长完毕后彻底停止 rAF
+    const segmentsPerFrame = width < 640 ? 4 : 6;
+    let cursor = 0;
+
+    const step = () => {
+      activeRaf = null;
+      if (isCalmMode() || reducedMotionQuery.matches) {
+        clearAndHideCanvas();
+        return;
+      }
+
+      const end = Math.min(cursor + segmentsPerFrame, segments.length);
+      for (let i = cursor; i < end; i++) {
+        const seg = segments[i]!;
+        ctx.beginPath();
+        ctx.strokeStyle = stemColor;
+        ctx.lineWidth = Math.max(0.6, 1.8 - seg.depth * 0.13);
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+        ctx.stroke();
+
+        if (seg.hasBlossom) {
+          ctx.beginPath();
+          ctx.fillStyle = blossomColor;
+          ctx.arc(seg.x2, seg.y2, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      cursor = end;
+      if (cursor < segments.length) {
+        activeRaf = window.requestAnimationFrame(step);
+      }
+    };
+
+    activeRaf = window.requestAnimationFrame(step);
+  }
+
+  function renderNow(force = false): void {
+    const preset = getStoredBgPreset();
+    document.documentElement.setAttribute("data-bg-preset", preset);
+
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const theme = getTheme();
+
+    const shouldRender = shouldRenderGenerativeBg({
+      preset,
+      calmMode: isCalmMode(),
+      reducedMotion: reducedMotionQuery.matches,
+      width,
+      height,
+    });
+
+    if (!shouldRender) {
+      clearAndHideCanvas();
+      return;
+    }
+
+    if (
+      !force &&
+      lastRenderedPreset === preset &&
+      lastRenderedTheme === theme &&
+      Math.abs(lastRenderedWidth - width) < 32 &&
+      Math.abs(lastRenderedHeight - height) < 32
+    ) {
+      const existing = getCanvas();
+      if (existing && !existing.hidden) return;
+    }
+
+    cancelPendingWork();
+
+    const canvas = getCanvas();
+    if (!canvas) return;
+    const ctx = setupCanvasSize(canvas, width, height);
+    if (!ctx) return;
+
+    canvas.hidden = false;
+    lastRenderedWidth = width;
+    lastRenderedHeight = height;
+    lastRenderedTheme = theme;
+    lastRenderedPreset = preset;
+
+    if (preset === "contour") {
+      renderContourOnce(ctx, width, height, theme);
+    } else if (preset === "sakura") {
+      renderSakuraProgressive(ctx, width, height, theme);
+    }
+  }
+
+  function scheduleRender(options?: {
+    immediate?: boolean;
+    force?: boolean;
+  }): void {
+    const preset = getStoredBgPreset();
+    document.documentElement.setAttribute("data-bg-preset", preset);
+
+    if (
+      !shouldRenderGenerativeBg({
+        preset,
+        calmMode: isCalmMode(),
+        reducedMotion: reducedMotionQuery.matches,
+        width: window.innerWidth,
+        height: window.innerHeight,
+      })
+    ) {
+      clearAndHideCanvas();
+      return;
+    }
+
+    if (options?.immediate) {
+      renderNow(options.force ?? true);
+      return;
+    }
+
+    cancelPendingWork();
+
+    // 首页位于全屏首屏内时，等滚过首屏阈值或浏览器空闲后再轻绘，避免与 Hero 抢首屏渲染资源。
+    const hero = document.querySelector("#hero.hero-fullscreen");
+    const heroThreshold = window.innerHeight * 0.35;
+    if (hero && window.scrollY < heroThreshold) {
+      const triggerDeferred = () => {
+        cancelPendingWork();
+        renderNow(options?.force ?? false);
+      };
+
+      scrollDeferredHandler = () => {
+        if (window.scrollY >= heroThreshold) {
+          triggerDeferred();
+        }
+      };
+      window.addEventListener("scroll", scrollDeferredHandler, {
+        passive: true,
+      });
+
+      if (typeof window.requestIdleCallback === "function") {
+        idleHandle = window.requestIdleCallback(triggerDeferred, {
+          timeout: 1800,
+        });
+      } else {
+        idleTimeout = window.setTimeout(triggerDeferred, 1400);
+      }
+      return;
+    }
+
+    if (typeof window.requestIdleCallback === "function") {
+      idleHandle = window.requestIdleCallback(
+        () => {
+          idleHandle = null;
+          renderNow(options?.force ?? false);
+        },
+        { timeout: 600 }
+      );
+    } else {
+      renderNow(options?.force ?? false);
+    }
+  }
+
+  function bindGlobalListenersOnce(): void {
+    if (document.documentElement.dataset.generativeBgBound === "true") return;
+    document.documentElement.dataset.generativeBgBound = "true";
+
+    window.addEventListener(BG_PRESET_EVENT_NAME, () => {
+      scheduleRender({ immediate: true, force: true });
+    });
+
+    window.addEventListener(CALM_MODE_EVENT_NAME, () => {
+      scheduleRender({ immediate: true, force: true });
+    });
+
+    reducedMotionQuery.addEventListener("change", () => {
+      scheduleRender({ immediate: true, force: true });
+    });
+
+    window.addEventListener(
+      "resize",
+      () => {
+        if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(() => {
+          resizeTimer = null;
+          const width = window.innerWidth;
+          const height = window.innerHeight;
+          if (
+            Math.abs(width - lastRenderedWidth) >= 32 ||
+            Math.abs(height - lastRenderedHeight) >= 32
+          ) {
+            scheduleRender({ immediate: true, force: true });
+          }
+        }, 220);
+      },
+      { passive: true }
+    );
+
+    const observer = new MutationObserver(() => {
+      const currentTheme = getTheme();
+      if (isCalmMode()) {
+        clearAndHideCanvas();
+        return;
+      }
+      if (
+        currentTheme !== lastRenderedTheme &&
+        getStoredBgPreset() !== "grid"
+      ) {
+        scheduleRender({ immediate: true, force: true });
+      }
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "data-calm-mode"],
+    });
+
+    document.addEventListener("astro:before-swap", event => {
+      cancelPendingWork();
+      lastRenderedPreset = "";
+      const newDoc = (event as unknown as { newDocument?: Document })
+        .newDocument;
+      if (newDoc) {
+        newDoc.documentElement.setAttribute(
+          "data-bg-preset",
+          getStoredBgPreset()
+        );
+      }
+    });
+
+    document.addEventListener("astro:page-load", () => {
+      lastRenderedPreset = "";
+      scheduleRender({ immediate: false, force: true });
+    });
+  }
+
+  bindGlobalListenersOnce();
+  scheduleRender({ immediate: false, force: true });
+</script>

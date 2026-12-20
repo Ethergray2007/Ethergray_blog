@@ -232,7 +232,24 @@ html[data-calm-mode="true"] {
   scroll-behavior: auto;
 }
 
+/**
+ * 切换为生成式 Canvas 2D 底纹（淡樱枝 / 等高线）时隐藏默认纯 CSS 网格，
+ * 避免两套线条彼此叠加打架；默认 grid 预设下保持纯 CSS 网格与零 Canvas 开销。
+ */
+html[data-bg-preset="sakura"] .atmosphere__grid,
+html[data-bg-preset="contour"] .atmosphere__grid {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-bg-preset="sakura"] .atmosphere__grid,
+  html[data-bg-preset="contour"] .atmosphere__grid {
+    opacity: 1;
+  }
+}
+
 html[data-calm-mode="true"] .atmosphere,
+html[data-calm-mode="true"] .generative-bg,
 html[data-calm-mode="true"] .page-glow,
 html[data-calm-mode="true"] .hero__video-layer,
 html[data-calm-mode="true"] .hero__grid {

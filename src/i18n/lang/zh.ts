@@ -614,4 +614,25 @@ export default {
     searchKindNote: "说说",
     searchKindProject: "项目",
   },
+
+  delight: {
+    actionSound: "触感音效",
+    actionSoundOn: "触感音效：开（点击关闭）",
+    actionSoundOff: "触感音效：关（点击开启）",
+    soundEnabled: "已开启触感音效（0 KB 原生合成）",
+    soundDisabled: "已关闭触感音效",
+    actionBgPreset: "切换氛围底纹（当前：{{preset}}）",
+    bgPresetGrid: "网格",
+    bgPresetSakura: "淡樱枝",
+    bgPresetContour: "等高线",
+    bgPresetSwitched: "氛围底纹已切换为：{{preset}}",
+    bgPresetCalmHint: "氛围底纹已记为「{{preset}}」（纯净阅读模式下暂不绘制）",
+    actionWireframeScan: "彩蛋：启动线框扫描",
+    wireframeCalmNotice:
+      "线框扫描彩蛋已解锁 ✨（当前处于纯净/减弱动效模式，已跳过全屏动画）",
+    consoleTitle: "ETHERGRAY // RENDER PIPELINE READY",
+    consoleTagline: "图形学 × 二次元的个人实验场 · Canvas 2D + 0 KB Web Audio",
+    consoleHint:
+      "彩蛋提示：在页面任意处按 ↑↑↓↓←→←→BA，或按 Cmd/Ctrl+K 启动「线框扫描」。",
+  },
 } satisfies UIStrings;

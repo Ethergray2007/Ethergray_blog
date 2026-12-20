@@ -74,7 +74,39 @@ const t = useTranslations(locale);
     class="text-base-content-muted text-xs"></span>
 </div>
 
+<style>
+  @keyframes like-heart-spring {
+    0% {
+      transform: scale(1);
+    }
+    38% {
+      transform: scale(1.28);
+    }
+    70% {
+      transform: scale(0.92);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  [data-like-heart].is-like-pop {
+    animation: like-heart-spring 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-like-heart].is-like-pop {
+      animation: none;
+    }
+  }
+
+  :global(html[data-calm-mode="true"]) [data-like-heart].is-like-pop {
+    animation: none;
+  }
+</style>
+
 <script>
+  import { playSound } from "@/utils/soundEngine";
   import { showToast } from "@/utils/toast";
 
   type MetricsData = {
@@ -200,6 +232,15 @@ const t = useTranslations(locale);
             liked: Boolean(data.liked),
           };
           render();
+          if (state.liked) {
+            playSound("like");
+            if (likeHeart) {
+              likeHeart.classList.remove("is-like-pop");
+              // 强制重排以允许重复点赞时重新触发弹簧关键帧
+              void likeHeart.getBoundingClientRect();
+              likeHeart.classList.add("is-like-pop");
+            }
+          }
           const notice = state.liked
             ? (root.dataset.likedNotice ?? "")
             : (root.dataset.unlikedNotice ?? "");
