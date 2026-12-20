@@ -42,6 +42,7 @@ import SeriesNav from "./_components/SeriesNav.astro";
 import RelatedPosts from "./_components/RelatedPosts.astro";
 import GrowthLog from "./_components/GrowthLog.astro";
 import PostRssCta from "./_components/PostRssCta.astro";
+import ShaderSandboxHost from "./_components/ShaderSandboxHost.astro";
 
 import { tplStr, useTranslations } from "@/i18n";
 import config from "@/config";
@@ -270,6 +271,9 @@ const ogImage = ogImageUrl
 
       <!-- 代码块复制按钮：脚本会自己找到所有代码块挂上去 -->
       <CopyCodeButton />
+
+      <!-- 实时 GLSL 沙盒：仅在正文含 [data-shader-embed] 时按需懒加载引擎 -->
+      <ShaderSandboxHost />
 
       <!-- Article actions -->
       <section class="mt-8 sm:mt-10">

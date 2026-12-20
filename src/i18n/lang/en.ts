@@ -520,4 +520,26 @@ export default {
     sproutedNotice: "Created seedling draft, opening editor…",
     sproutFailed: "Failed to sprout note. Please try again.",
   },
+
+  shaderSandbox: {
+    defaultTitle: "Live GLSL Shader",
+    badgeLive: "LIVE",
+    badgePaused: "PAUSED",
+    badgeError: "ERROR",
+    play: "Play",
+    pause: "Pause",
+    reset: "Reset",
+    showCode: "Edit GLSL",
+    hideCode: "Hide code",
+    editorLabel: "GLSL fragment shader source",
+    uniformsHint:
+      "Built-in uniforms: u_time, u_resolution, u_mouse, u_theme (0=light / 1=dark)",
+    compileErrorTitle: "Shader compile error",
+    compileOk: "Compiled",
+    webglUnsupported:
+      "WebGL2 is unavailable in this browser. Showing static GLSL source instead.",
+    contextLost: "WebGL2 context lost. Waiting to restore…",
+    pausedForMotion:
+      "Paused for reduced motion or calm reading mode (frame 0 rendered).",
+  },
 } satisfies UIStrings;

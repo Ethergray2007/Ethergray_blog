@@ -1,0 +1,46 @@
+---
+/**
+ * 文章页实时 GLSL 沙盒按需懒加载宿主（ShaderSandboxHost）
+ * ============================================================
+ * 自包含模块：只依赖 src/scripts/shaderSandbox.ts、src/styles/shader-sandbox.css 与 i18n。
+ *
+ * 【为什么用动态 import 按需加载】
+ * 绝大多数博客文章并不包含实时着色器。先用 DOM 查询确认页面中真的存在
+ * `[data-shader-embed]` 占位节点，才动态拉取 WebGL2 沙盒引擎脚本，
+ * 保证普通文章零额外引擎 JS 开销。
+ *
+ * 想删掉这个功能？
+ *   1. 删掉本文件
+ *   2. 删掉文章页里的 import ShaderSandboxHost 与 <ShaderSandboxHost /> 两行
+ *   3. 删掉 src/scripts/shaderSandbox.ts、src/styles/shader-sandbox.css
+ *      与 src/utils/markdown/remarkShaderEmbed.ts
+ * ============================================================
+ */
+import "@/styles/shader-sandbox.css";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+---
+
+<script
+  type="application/json"
+  id="shader-sandbox-i18n"
+  set:html={JSON.stringify(t.shaderSandbox)}
+/>
+
+<script>
+  function hydrateShaderSandboxes(): void {
+    if (!document.querySelector("[data-shader-embed]")) {
+      return;
+    }
+
+    void import("@/scripts/shaderSandbox").then(({ mountShaderSandboxes }) => {
+      mountShaderSandboxes(document);
+    });
+  }
+
+  hydrateShaderSandboxes();
+  document.addEventListener("astro:page-load", hydrateShaderSandboxes);
+</script>

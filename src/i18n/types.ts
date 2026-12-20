@@ -648,4 +648,23 @@ export interface UIStrings {
     sproutedNotice: string;
     sproutFailed: string;
   };
+  /** 实时 GLSL 着色器沙盒（文章内交互围栏与后台预览共用） */
+  shaderSandbox: {
+    defaultTitle: string;
+    badgeLive: string;
+    badgePaused: string;
+    badgeError: string;
+    play: string;
+    pause: string;
+    reset: string;
+    showCode: string;
+    hideCode: string;
+    editorLabel: string;
+    uniformsHint: string;
+    compileErrorTitle: string;
+    compileOk: string;
+    webglUnsupported: string;
+    contextLost: string;
+    pausedForMotion: string;
+  };
 }

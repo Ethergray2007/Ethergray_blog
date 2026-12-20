@@ -519,4 +519,24 @@ export default {
     sproutedNotice: "已转化为种子文章草稿，正在前往编辑器……",
     sproutFailed: "发芽失败，请稍后重试。",
   },
+
+  shaderSandbox: {
+    defaultTitle: "实时 GLSL 着色器",
+    badgeLive: "实时",
+    badgePaused: "已暂停",
+    badgeError: "编译错误",
+    play: "播放",
+    pause: "暂停",
+    reset: "重置",
+    showCode: "编辑 GLSL",
+    hideCode: "收起代码",
+    editorLabel: "GLSL 片段着色器源码",
+    uniformsHint:
+      "内置 Uniform：u_time、u_resolution、u_mouse、u_theme（0=浅色 / 1=深色）",
+    compileErrorTitle: "着色器编译错误",
+    compileOk: "编译通过",
+    webglUnsupported: "当前浏览器不支持 WebGL2，已降级展示静态 GLSL 源码。",
+    contextLost: "WebGL2 上下文暂时丢失，等待恢复中……",
+    pausedForMotion: "已按减弱动效或纯净阅读模式暂停，已渲染静态首帧。",
+  },
 } satisfies UIStrings;

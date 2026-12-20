@@ -21,6 +21,7 @@
  */
 import Layout from "@/layouts/Layout.astro";
 import "@/styles/katex.css";
+import "@/styles/shader-sandbox.css";
 import IconMoon from "@/assets/icons/IconMoon.svg";
 import IconSunHigh from "@/assets/icons/IconSunHigh.svg";
 import { useTranslations } from "@/i18n";
@@ -607,6 +608,7 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       imageUploaded: t.admin.imageUploaded,
       seriesOrderInvalid: t.garden.seriesOrderInvalid,
     },
+    shaderSandbox: t.shaderSandbox,
   })}
 />
 
@@ -626,11 +628,15 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
   } from "@/utils/markdownToolbar";
   import { calculateReadingTime } from "@/utils/readingTime";
   import { showToast } from "@/utils/toast";
+  import type { ShaderSandboxLabels } from "@/scripts/shaderSandbox";
+
+  type ShaderSandboxModule = typeof import("@/scripts/shaderSandbox");
 
   type EditorConfig = {
     isNew: boolean;
     id: string;
     texts: Record<string, string>;
+    shaderSandbox?: Partial<ShaderSandboxLabels>;
   };
 
   type EditorMode = "edit" | "split" | "preview";
@@ -741,6 +747,7 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
   let previewSeq = 0;
   let localDraftTimer: number | undefined;
   let pendingLocalDraft: LocalDraftPayload | null = null;
+  let shaderSandboxMod: ShaderSandboxModule | null = null;
 
   function draftStorageKey(): string {
     return `ethergray-admin-draft:${currentId === null ? "new" : String(currentId)}`;
@@ -1024,7 +1031,11 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
       btn.classList.toggle("btn-outline", !active);
     }
 
-    if (mode !== "edit") {
+    if (mode === "edit") {
+      if (previewContentEl) {
+        shaderSandboxMod?.unmountShaderSandboxes(previewContentEl);
+      }
+    } else {
       schedulePreview(0);
     }
   }
@@ -1036,7 +1047,10 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
     const markdown = bodyInput?.value ?? "";
     if (!markdown.trim()) {
       previewAbort?.abort();
-      if (previewContentEl) previewContentEl.replaceChildren();
+      if (previewContentEl) {
+        shaderSandboxMod?.unmountShaderSandboxes(previewContentEl);
+        previewContentEl.replaceChildren();
+      }
       if (previewStatusEl) {
         previewStatusEl.textContent = cfg.texts.previewEmpty ?? "";
         previewStatusEl.hidden = false;
@@ -1058,8 +1072,16 @@ const pageTitle = isNew ? t.admin.newPostTitle : t.admin.editTitle;
         const result = await postsApi.preview(markdown, previewAbort.signal);
         if (seq !== previewSeq) return;
         if (previewContentEl) {
+          shaderSandboxMod?.unmountShaderSandboxes(previewContentEl);
           // 内容来自受博主鉴权的同站 Markdown 渲染接口
           previewContentEl.innerHTML = result.html;
+          if (previewContentEl.querySelector("[data-shader-embed]")) {
+            void import("@/scripts/shaderSandbox").then(mod => {
+              shaderSandboxMod = mod;
+              if (seq !== previewSeq || !previewContentEl.isConnected) return;
+              mod.mountShaderSandboxes(previewContentEl, cfg.shaderSandbox);
+            });
+          }
         }
         if (previewStatusEl) previewStatusEl.hidden = true;
       } catch (error) {
